@@ -1,0 +1,500 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+
+import '../models/rates_config.dart';
+import '../services/rate_sync_service.dart';
+
+class RateManagerScreen extends StatefulWidget {
+  const RateManagerScreen({
+    super.key,
+    required this.rateSyncService,
+    required this.initialRates,
+    required this.onRatesUpdated,
+  });
+
+  final RateSyncService rateSyncService;
+  final RatesConfig initialRates;
+  final ValueChanged<RatesConfig> onRatesUpdated;
+
+  @override
+  State<RateManagerScreen> createState() => _RateManagerScreenState();
+}
+
+class _RateManagerScreenState extends State<RateManagerScreen> {
+  late RatesConfig _rates = widget.initialRates;
+  late final TextEditingController _githubUrlController;
+  late final TextEditingController _quarterController;
+
+  // Small Savings controllers
+  late final TextEditingController _sbCtrl;
+  late final TextEditingController _rdCtrl;
+  late final TextEditingController _ssaCtrl;
+  late final TextEditingController _td1Ctrl;
+  late final TextEditingController _td2Ctrl;
+  late final TextEditingController _td3Ctrl;
+  late final TextEditingController _td5Ctrl;
+  late final TextEditingController _misCtrl;
+  late final TextEditingController _scssCtrl;
+  late final TextEditingController _ppfCtrl;
+  late final TextEditingController _nscCtrl;
+  late final TextEditingController _kvpCtrl;
+  late final TextEditingController _kvpMonthsCtrl;
+
+  // GST controllers
+  late final TextEditingController _gst1Ctrl;
+  late final TextEditingController _gst2Ctrl;
+
+  // PLI/RPLI Bonus controllers
+  final Map<PolicyType, TextEditingController> _bonusCtrls = {};
+
+  bool _isSyncing = false;
+  String? _statusMessage;
+  bool _statusIsError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _githubUrlController = TextEditingController(
+      text: widget.rateSyncService.getGithubUrl(),
+    );
+    _quarterController = TextEditingController();
+    _sbCtrl = TextEditingController();
+    _rdCtrl = TextEditingController();
+    _ssaCtrl = TextEditingController();
+    _td1Ctrl = TextEditingController();
+    _td2Ctrl = TextEditingController();
+    _td3Ctrl = TextEditingController();
+    _td5Ctrl = TextEditingController();
+    _misCtrl = TextEditingController();
+    _scssCtrl = TextEditingController();
+    _ppfCtrl = TextEditingController();
+    _nscCtrl = TextEditingController();
+    _kvpCtrl = TextEditingController();
+    _kvpMonthsCtrl = TextEditingController();
+    _gst1Ctrl = TextEditingController();
+    _gst2Ctrl = TextEditingController();
+    for (final p in PolicyType.values) {
+      _bonusCtrls[p] = TextEditingController();
+    }
+    _populateControllersFrom(_rates);
+  }
+
+  void _populateControllersFrom(RatesConfig cfg) {
+    final s = cfg.smallSavings;
+    _quarterController.text = cfg.quarterLabel;
+    _sbCtrl.text = s.sbRate.toString();
+    _rdCtrl.text = s.rdRate.toString();
+    _ssaCtrl.text = s.ssaRate.toString();
+    _td1Ctrl.text = s.td1Yr.toString();
+    _td2Ctrl.text = s.td2Yr.toString();
+    _td3Ctrl.text = s.td3Yr.toString();
+    _td5Ctrl.text = s.td5Yr.toString();
+    _misCtrl.text = s.misRate.toString();
+    _scssCtrl.text = s.scssRate.toString();
+    _ppfCtrl.text = s.ppfRate.toString();
+    _nscCtrl.text = s.nscRate.toString();
+    _kvpCtrl.text = s.kvpRate.toString();
+    _kvpMonthsCtrl.text = s.kvpDoublingMonths.toString();
+    _gst1Ctrl.text = cfg.pliRpliRules.year1GstPercent.toString();
+    _gst2Ctrl.text = cfg.pliRpliRules.year2PlusGstPercent.toString();
+    for (final p in PolicyType.values) {
+      _bonusCtrls[p]!.text = (cfg.bonusRates[p] ?? 0).toString();
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [
+      _githubUrlController,
+      _quarterController,
+      _sbCtrl,
+      _rdCtrl,
+      _ssaCtrl,
+      _td1Ctrl,
+      _td2Ctrl,
+      _td3Ctrl,
+      _td5Ctrl,
+      _misCtrl,
+      _scssCtrl,
+      _ppfCtrl,
+      _nscCtrl,
+      _kvpCtrl,
+      _kvpMonthsCtrl,
+      _gst1Ctrl,
+      _gst2Ctrl,
+      ..._bonusCtrls.values,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  double _parseRate(TextEditingController c, String label) {
+    final v = double.tryParse(c.text.trim());
+    if (v == null || v <= 0 || v > 50) {
+      throw FormatException('Invalid rate for $label (must be between 0.1 and 50).');
+    }
+    return v;
+  }
+
+  double _parseNonNeg(TextEditingController c, String label) {
+    final v = double.tryParse(c.text.trim());
+    if (v == null || v < 0) {
+      throw FormatException('Invalid value for $label.');
+    }
+    return v;
+  }
+
+  Future<void> _saveManualEdits() async {
+    try {
+      final quarter = _quarterController.text.trim();
+      if (quarter.isEmpty) {
+        throw const FormatException('Quarter label cannot be empty.');
+      }
+      final kvpMonths = int.tryParse(_kvpMonthsCtrl.text.trim());
+      if (kvpMonths == null || kvpMonths < 12) {
+        throw const FormatException('KVP doubling months must be >= 12.');
+      }
+
+      final updatedSmallSavings = _rates.smallSavings.copyWith(
+        sbRate: _parseRate(_sbCtrl, 'SB'),
+        rdRate: _parseRate(_rdCtrl, '5-Yr RD'),
+        ssaRate: _parseRate(_ssaCtrl, 'SSA'),
+        td1Yr: _parseRate(_td1Ctrl, '1-Yr TD'),
+        td2Yr: _parseRate(_td2Ctrl, '2-Yr TD'),
+        td3Yr: _parseRate(_td3Ctrl, '3-Yr TD'),
+        td5Yr: _parseRate(_td5Ctrl, '5-Yr TD'),
+        misRate: _parseRate(_misCtrl, 'MIS'),
+        scssRate: _parseRate(_scssCtrl, 'SCSS'),
+        ppfRate: _parseRate(_ppfCtrl, 'PPF'),
+        nscRate: _parseRate(_nscCtrl, 'NSC'),
+        kvpRate: _parseRate(_kvpCtrl, 'KVP'),
+        kvpDoublingMonths: kvpMonths,
+      );
+
+      final updatedRules = _rates.pliRpliRules.copyWith(
+        year1GstPercent: _parseNonNeg(_gst1Ctrl, 'GST Year 1'),
+        year2PlusGstPercent: _parseNonNeg(_gst2Ctrl, 'GST Year 2+'),
+      );
+
+      final updatedBonuses = <PolicyType, double>{};
+      for (final p in PolicyType.values) {
+        updatedBonuses[p] = _parseNonNeg(_bonusCtrls[p]!, p.labelEn);
+      }
+
+      final nextConfig = _rates.copyWith(
+        quarterLabel: quarter,
+        lastVerifiedDate: DateFormat('yyyy-MM-dd').format(DateTime.now()),
+        smallSavings: updatedSmallSavings,
+        pliRpliRules: updatedRules,
+        bonusRates: updatedBonuses,
+      );
+
+      final saved = await widget.rateSyncService.saveLocalRates(nextConfig);
+      widget.onRatesUpdated(saved);
+      setState(() {
+        _rates = saved;
+        _statusMessage = 'Saved edits offline to device storage.';
+        _statusIsError = false;
+      });
+    } on FormatException catch (e) {
+      setState(() {
+        _statusMessage = e.message;
+        _statusIsError = true;
+      });
+    }
+  }
+
+  Future<void> _syncFromGithub() async {
+    setState(() {
+      _isSyncing = true;
+      _statusMessage = null;
+    });
+    try {
+      final url = _githubUrlController.text.trim();
+      await widget.rateSyncService.setGithubUrl(url);
+      final synced = await widget.rateSyncService.syncFromGithub(url: url);
+      _populateControllersFrom(synced);
+      widget.onRatesUpdated(synced);
+      setState(() {
+        _rates = synced;
+        _statusMessage = 'Synced latest rates (${synced.quarterLabel}) cleanly!';
+        _statusIsError = false;
+      });
+    } catch (e) {
+      setState(() {
+        _statusMessage = 'Sync failed: $e';
+        _statusIsError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _isSyncing = false);
+    }
+  }
+
+  Future<void> _confirmAndResetDefaults() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset to Bundled Defaults?'),
+        content: const Text(
+          'This replaces any manual offline rate changes or synced rates with the bundled India Post defaults.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    final restored = await widget.rateSyncService.resetToBundledDefaults();
+    _populateControllersFrom(restored);
+    widget.onRatesUpdated(restored);
+    setState(() {
+      _rates = restored;
+      _statusMessage = 'Restored bundled India Post default rates.';
+      _statusIsError = false;
+    });
+  }
+
+  Widget _rateGrid(List<(String, TextEditingController, bool)> items) {
+    return Wrap(
+      spacing: 10,
+      runSpacing: 12,
+      children: items.map((item) {
+        final (label, ctrl, isInt) = item;
+        return SizedBox(
+          width: 155,
+          child: TextField(
+            controller: ctrl,
+            keyboardType: TextInputType.numberWithOptions(decimal: !isInt),
+            inputFormatters: isInt
+                ? [FilteringTextInputFormatter.digitsOnly]
+                : [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+            decoration: InputDecoration(
+              labelText: label,
+              border: const OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final lastSynced = widget.rateSyncService.getLastSyncedAt();
+    final isModified = widget.rateSyncService.isLocallyModified();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Rate Manager & Sync'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (_statusMessage != null) ...[
+            Card(
+              color: _statusIsError ? cs.errorContainer : cs.secondaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    Icon(
+                      _statusIsError ? Icons.error_outline : Icons.check_circle_outline,
+                      color: _statusIsError ? cs.onErrorContainer : cs.onSecondaryContainer,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _statusMessage!,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: _statusIsError
+                              ? cs.onErrorContainer
+                              : cs.onSecondaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.cloud_sync_outlined, color: cs.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'GitHub Raw Rate Sync',
+                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    lastSynced == null
+                        ? 'Never synced from GitHub (using ${isModified ? 'manual offline edits' : 'bundled offline rates'})'
+                        : 'Last synced: ${DateFormat('dd MMM yyyy, HH:mm').format(lastSynced)}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _githubUrlController,
+                    keyboardType: TextInputType.url,
+                    decoration: const InputDecoration(
+                      labelText: 'GitHub Raw rates.json URL',
+                      hintText: RateSyncService.defaultGithubUrlPlaceholder,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: _isSyncing ? null : _syncFromGithub,
+                          icon: _isSyncing
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.sync),
+                          label: Text(_isSyncing ? 'Syncing...' : 'Sync Latest Rates'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      OutlinedButton(
+                        onPressed: () async {
+                          await widget.rateSyncService
+                              .setGithubUrl(_githubUrlController.text);
+                          if (mounted) {
+                            setState(() {
+                              _statusMessage = 'Saved GitHub URL locally.';
+                              _statusIsError = false;
+                            });
+                          }
+                        },
+                        child: const Text('Save URL'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.edit_note, color: cs.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Manual Offline Edit Mode',
+                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Update rates immediately offline whenever a new Department of Posts circular arrives.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _quarterController,
+                    decoration: const InputDecoration(
+                      labelText: 'Active Quarter Label',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Small Savings Interest Rates (% p.a.)',
+                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 10),
+                  _rateGrid([
+                    ('SB (%)', _sbCtrl, false),
+                    ('5-Yr RD (%)', _rdCtrl, false),
+                    ('SSA (%)', _ssaCtrl, false),
+                    ('1-Yr TD (%)', _td1Ctrl, false),
+                    ('2-Yr TD (%)', _td2Ctrl, false),
+                    ('3-Yr TD (%)', _td3Ctrl, false),
+                    ('5-Yr TD (%)', _td5Ctrl, false),
+                    ('MIS (%)', _misCtrl, false),
+                    ('SCSS (%)', _scssCtrl, false),
+                    ('PPF (%)', _ppfCtrl, false),
+                    ('NSC (%)', _nscCtrl, false),
+                    ('KVP (%)', _kvpCtrl, false),
+                    ('KVP Months', _kvpMonthsCtrl, true),
+                  ]),
+                  const SizedBox(height: 18),
+                  Text(
+                    'PLI / RPLI Bonus Rates (₹ per ₹1,000 SA/yr)',
+                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 10),
+                  _rateGrid(
+                    PolicyType.values
+                        .map((p) => ('${p.category} ${p.labelEn.split(' ').first}', _bonusCtrls[p]!, false))
+                        .toList(),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    'PLI / RPLI GST Slabs (%)',
+                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 10),
+                  _rateGrid([
+                    ('Year 1 GST (%)', _gst1Ctrl, false),
+                    ('Year 2+ GST (%)', _gst2Ctrl, false),
+                  ]),
+                  const SizedBox(height: 18),
+                  FilledButton.icon(
+                    onPressed: _saveManualEdits,
+                    icon: const Icon(Icons.save),
+                    label: const Text('Save Changes Offline'),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: _confirmAndResetDefaults,
+                    icon: const Icon(Icons.restore),
+                    label: const Text('Reset to Bundled Defaults'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

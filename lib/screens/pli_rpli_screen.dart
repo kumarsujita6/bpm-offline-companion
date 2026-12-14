@@ -1,0 +1,429 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+
+import '../calculators/pli_rpli_calculator.dart';
+import '../calculators/small_savings_calculator.dart';
+import '../models/rates_config.dart';
+import '../widgets/customer_summary_card.dart';
+
+class PliRpliScreen extends StatefulWidget {
+  const PliRpliScreen({
+    super.key,
+    required this.ratesConfig,
+    this.initialCategoryFilter = 'ALL',
+  });
+
+  final RatesConfig ratesConfig;
+  final String initialCategoryFilter;
+
+  @override
+  State<PliRpliScreen> createState() => _PliRpliScreenState();
+}
+
+class _PliRpliScreenState extends State<PliRpliScreen> {
+  late String _categoryFilter = widget.initialCategoryFilter;
+  late PolicyType _policyType = widget.initialCategoryFilter == 'RPLI'
+      ? PolicyType.gramSantosh
+      : PolicyType.santosh;
+  PaymentMode _paymentMode = PaymentMode.monthly;
+
+  final TextEditingController _ageController = TextEditingController(text: '30');
+  final TextEditingController _spouseAgeController = TextEditingController(text: '28');
+  final TextEditingController _saController = TextEditingController(text: '100000');
+
+  int _selectedOption = 50;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncDefaultsForPolicy();
+  }
+
+  @override
+  void dispose() {
+    _ageController.dispose();
+    _spouseAgeController.dispose();
+    _saController.dispose();
+    super.dispose();
+  }
+
+  List<PolicyType> _filteredPolicies() {
+    if (_categoryFilter == 'ALL') return PolicyType.values;
+    return PolicyType.values.where((p) => p.category == _categoryFilter).toList();
+  }
+
+  int _parsedAge() => int.tryParse(_ageController.text.trim()) ?? 30;
+  int _parsedSpouseAge() => int.tryParse(_spouseAgeController.text.trim()) ?? 28;
+  double _parsedSa() => double.tryParse(_saController.text.trim()) ?? 100000;
+
+  List<int> _validOptionsForCurrentInputs() {
+    final cfg = widget.ratesConfig.premiumConfigs[_policyType]!;
+    final age = _parsedAge();
+    final effectiveAge = _policyType == PolicyType.yugalSuraksha
+        ? _tryYugalEffectiveAge(age, _parsedSpouseAge())
+        : age;
+
+    return cfg.options.where((opt) {
+      if (cfg.termMode == 'maturity_age' || cfg.termMode == 'ceasing_age') {
+        return opt - age >= 5;
+      }
+      if (cfg.maxMaturityAge != null && effectiveAge != null) {
+        return effectiveAge + opt <= cfg.maxMaturityAge!;
+      }
+      return true;
+    }).toList();
+  }
+
+  int? _tryYugalEffectiveAge(int a1, int a2) {
+    final diff = (a1 - a2).abs();
+    final add = widget.ratesConfig.pliRpliRules.yugalAgeDiffAddition[diff];
+    if (add == null) return null;
+    return (a1 < a2 ? a1 : a2) + add;
+  }
+
+  void _syncDefaultsForPolicy() {
+    final cfg = widget.ratesConfig.premiumConfigs[_policyType]!;
+    final age = _parsedAge().clamp(cfg.minEntryAge, cfg.maxEntryAge);
+    _ageController.text = age.toString();
+
+    final valid = _validOptionsForCurrentInputs();
+    if (valid.isNotEmpty && !valid.contains(_selectedOption)) {
+      _selectedOption = valid.contains(50)
+          ? 50
+          : valid.contains(20)
+              ? 20
+              : valid.first;
+    }
+
+    final sa = _parsedSa();
+    if (sa < cfg.minSumAssured || sa > cfg.maxSumAssured) {
+      _saController.text = cfg.minSumAssured == 10000 ? '100000' : '100000';
+    }
+
+    // Prefer a verified payment mode automatically when switching policy.
+    if (!(cfg.tables[_paymentMode]?.isAvailable ?? false)) {
+      final firstVerified = PaymentMode.values.firstWhere(
+        (m) => cfg.tables[m]?.isAvailable ?? false,
+        orElse: () => PaymentMode.monthly,
+      );
+      _paymentMode = firstVerified;
+    }
+  }
+
+  String _optionLabel(PolicyPremiumConfig cfg, int val) {
+    return switch (cfg.termMode) {
+      'maturity_age' => 'Age $val (${val - _parsedAge()} yrs)',
+      'ceasing_age' => 'Cease $val (${val - _parsedAge()} yr pay)',
+      'policy_term' => '$val Years',
+      _ => '$val',
+    };
+  }
+
+  String _optionFieldTitle(PolicyPremiumConfig cfg) {
+    return switch (cfg.termMode) {
+      'maturity_age' => 'Maturity Age',
+      'ceasing_age' => 'Premium Ceasing Age (Cover till 80)',
+      'policy_term' => 'Policy Term',
+      _ => 'Term',
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final policies = _filteredPolicies();
+    final cfg = widget.ratesConfig.premiumConfigs[_policyType]!;
+    final bonus = widget.ratesConfig.bonusRates[_policyType] ?? 0;
+    final validOptions = _validOptionsForCurrentInputs();
+    final activeOption = validOptions.contains(_selectedOption)
+        ? _selectedOption
+        : (validOptions.isNotEmpty ? validOptions.first : cfg.options.first);
+
+    PliRpliResult? result;
+    String? validationError;
+
+    try {
+      final age = int.tryParse(_ageController.text.trim());
+      final sa = double.tryParse(_saController.text.trim());
+      if (age == null) {
+        validationError = 'Enter a valid Entry Age.';
+      } else if (sa == null || sa <= 0) {
+        validationError = 'Enter a valid Sum Assured.';
+      } else if (validOptions.isEmpty) {
+        validationError = 'No valid maturity/term option for age $age.';
+      } else {
+        final calc = PliRpliCalculator(widget.ratesConfig);
+        result = calc.calculate(
+          PliRpliInput(
+            policyType: _policyType,
+            entryAge: age,
+            spouseAge: _policyType == PolicyType.yugalSuraksha
+                ? int.tryParse(_spouseAgeController.text.trim())
+                : null,
+            selectedOption: activeOption,
+            sumAssured: sa,
+            paymentMode: _paymentMode,
+          ),
+        );
+      }
+    } on ArgumentError catch (e) {
+      validationError = e.message.toString();
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('PLI & RPLI Calculator'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'ALL', label: Text('All Plans')),
+              ButtonSegment(value: 'PLI', label: Text('PLI (Govt/Emp)')),
+              ButtonSegment(value: 'RPLI', label: Text('RPLI (Rural)')),
+            ],
+            selected: {_categoryFilter},
+            onSelectionChanged: (v) {
+              setState(() {
+                _categoryFilter = v.first;
+                final list = _filteredPolicies();
+                if (!list.contains(_policyType)) {
+                  _policyType = list.first;
+                  _syncDefaultsForPolicy();
+                }
+              });
+            },
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DropdownButtonFormField<PolicyType>(
+                    initialValue: _policyType,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Select Policy Plan',
+                      border: const OutlineInputBorder(),
+                      helperText:
+                          'Declared Bonus: ₹${bonus.toStringAsFixed(0)} per ₹1,000 SA/year',
+                    ),
+                    items: policies
+                        .map(
+                          (p) => DropdownMenuItem(
+                            value: p,
+                            child: Text('${p.category} • ${p.labelEn}'),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      if (val == null) return;
+                      setState(() {
+                        _policyType = val;
+                        _syncDefaultsForPolicy();
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _ageController,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          decoration: InputDecoration(
+                            labelText: _policyType == PolicyType.yugalSuraksha
+                                ? 'Proponent Age'
+                                : 'Entry Age (Next Bday)',
+                            helperText: '${cfg.minEntryAge}-${cfg.maxEntryAge} yrs',
+                            border: const OutlineInputBorder(),
+                          ),
+                          onChanged: (_) => setState(() {}),
+                        ),
+                      ),
+                      if (_policyType == PolicyType.yugalSuraksha) ...[
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: _spouseAgeController,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                            decoration: InputDecoration(
+                              labelText: 'Spouse Age',
+                              helperText: () {
+                                final eq = _tryYugalEffectiveAge(
+                                  _parsedAge(),
+                                  _parsedSpouseAge(),
+                                );
+                                return eq == null ? 'Diff max 30 yrs' : 'Eq. Age: $eq';
+                              }(),
+                              border: const OutlineInputBorder(),
+                            ),
+                            onChanged: (_) => setState(() {}),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  if (validOptions.isNotEmpty)
+                    DropdownButtonFormField<int>(
+                      initialValue: activeOption,
+                      decoration: InputDecoration(
+                        labelText: _optionFieldTitle(cfg),
+                        border: const OutlineInputBorder(),
+                      ),
+                      items: validOptions
+                          .map(
+                            (opt) => DropdownMenuItem(
+                              value: opt,
+                              child: Text(_optionLabel(cfg, opt)),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _selectedOption = v);
+                      },
+                    ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _saController,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: InputDecoration(
+                      labelText: 'Sum Assured (₹)',
+                      prefixText: '₹ ',
+                      helperText:
+                          'Min ${formatInr(cfg.minSumAssured)} • Max ${formatInr(cfg.maxSumAssured)}',
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      if (cfg.minSumAssured <= 10000) 10000,
+                      20000,
+                      50000,
+                      100000,
+                      200000,
+                      500000,
+                    ]
+                        .map(
+                          (sa) => ActionChip(
+                            label: Text(formatInr(sa)),
+                            onPressed: () => setState(() => _saController.text = '$sa'),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Payment Mode',
+                    style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: PaymentMode.values.map((m) {
+                      final hasTable = cfg.tables[m]?.isAvailable ?? false;
+                      final selected = m == _paymentMode;
+                      return ChoiceChip(
+                        avatar: Icon(
+                          hasTable ? Icons.check_circle_outline : Icons.warning_amber_rounded,
+                          size: 16,
+                          color: hasTable ? null : cs.error,
+                        ),
+                        label: Text(m.labelEn),
+                        selected: selected,
+                        onSelected: (_) => setState(() => _paymentMode = m),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (validationError != null)
+            Card(
+              color: cs.errorContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Icon(Icons.error_outline, color: cs.onErrorContainer),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        validationError,
+                        style: TextStyle(
+                          color: cs.onErrorContainer,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (result != null && !result.isAvailable)
+            Card(
+              color: cs.tertiaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.table_rows_outlined, color: cs.onTertiaryContainer),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Official Rate Table Missing for ${_paymentMode.labelEn}',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: cs.onTertiaryContainer,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(result.unavailableReasonEn ?? ''),
+                    const SizedBox(height: 12),
+                    if (result.availableModes.isNotEmpty)
+                      Wrap(
+                        spacing: 8,
+                        children: result.availableModes
+                            .map(
+                              (m) => FilledButton.tonal(
+                                onPressed: () => setState(() => _paymentMode = m),
+                                child: Text('Switch to ${m.labelEn}'),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                  ],
+                ),
+              ),
+            )
+          else if (result != null)
+            CustomerSummaryCard(
+              summary: result.toSummary(),
+              quarterLabel: widget.ratesConfig.quarterLabel,
+            ),
+        ],
+      ),
+    );
+  }
+}

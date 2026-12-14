@@ -1,0 +1,440 @@
+import 'dart:math' as math;
+
+import '../models/calculation_result.dart';
+import '../models/rates_config.dart';
+import 'small_savings_calculator.dart';
+
+class PliRpliInput {
+  const PliRpliInput({
+    required this.policyType,
+    required this.entryAge,
+    this.spouseAge,
+    required this.selectedOption,
+    required this.sumAssured,
+    required this.paymentMode,
+  });
+
+  final PolicyType policyType;
+  final int entryAge;
+  final int? spouseAge;
+  final int selectedOption;
+  final double sumAssured;
+  final PaymentMode paymentMode;
+}
+
+class PliRpliResult {
+  const PliRpliResult({
+    required this.input,
+    required this.isAvailable,
+    this.unavailableReasonEn,
+    this.unavailableReasonOr,
+    this.availableModes = const [],
+    required this.effectiveAge,
+    required this.premiumPayingYears,
+    required this.bonusAccrualYears,
+    required this.ratePer1000,
+    required this.basePremium,
+    required this.highSaRebate,
+    required this.modalRebateSavings,
+    required this.taxablePremium,
+    required this.gstYear1,
+    required this.gstYear2Plus,
+    required this.gstYear1Percent,
+    required this.gstYear2PlusPercent,
+    required this.netPayableYear1,
+    required this.netPayableYear2Plus,
+    required this.totalPaid,
+    required this.bonusRatePer1000,
+    required this.estimatedAccruedBonus,
+    required this.terminalBonus,
+    required this.totalEstimatedMaturityValue,
+    this.survivalSchedule = const [],
+  });
+
+  final PliRpliInput input;
+  final bool isAvailable;
+  final String? unavailableReasonEn;
+  final String? unavailableReasonOr;
+  final List<PaymentMode> availableModes;
+
+  final int effectiveAge;
+  final int premiumPayingYears;
+  final int bonusAccrualYears;
+  final double ratePer1000;
+  final double basePremium;
+  final double highSaRebate;
+  final double modalRebateSavings;
+  final double taxablePremium;
+  final double gstYear1;
+  final double gstYear2Plus;
+  final double gstYear1Percent;
+  final double gstYear2PlusPercent;
+  final double netPayableYear1;
+  final double netPayableYear2Plus;
+  final double totalPaid;
+  final double bonusRatePer1000;
+  final double estimatedAccruedBonus;
+  final double terminalBonus;
+  final double totalEstimatedMaturityValue;
+  final List<List<String>> survivalSchedule;
+
+  CalculationSummary toSummary() {
+    final mode = input.paymentMode;
+    final isWla = input.policyType == PolicyType.suraksha ||
+        input.policyType == PolicyType.gramSuraksha;
+    final notesEn = <String>[
+      'Bonus rate ₹${bonusRatePer1000.toStringAsFixed(0)} per ₹1,000 SA/year is indicative based on latest declared valuation.',
+      if (gstYear1Percent == 0 && gstYear2PlusPercent == 0)
+        'GST is 0% (Exempt w.e.f. 22-09-2025 per MoF Notification 16/2025-CT(R)).',
+      if (isWla)
+        'Whole Life policy: premiums cease after $premiumPayingYears yrs; bonus accrues until age 80 ($bonusAccrualYears yrs).',
+      if (terminalBonus > 0)
+        'Includes indicative Terminal Bonus of ${formatInr(terminalBonus)} (₹20 per ₹10,000 SA, max ₹1,000 for term ≥ 20 yrs).',
+    ];
+    final notesOr = <String>[
+      'ବୋନସ୍ ଦର ₹${bonusRatePer1000.toStringAsFixed(0)} ପ୍ରତି ₹୧,୦୦୦ ବୀମା ରାଶି/ବର୍ଷ (ସରକାରୀ ଘୋଷଣା ଆଧାରିତ)।',
+      if (gstYear1Percent == 0 && gstYear2PlusPercent == 0)
+        '୨୨-୦୯-୨୦୨୫ ରୁ PLI/RPLI ପ୍ରିମିୟମ୍ ଉପରେ GST 0% (ଛାଡ଼)।',
+      if (isWla)
+        'ଆଜୀବନ ବୀମା: $premiumPayingYears ବର୍ଷ ପ୍ରିମିୟମ୍ ଦେୟ; ୮୦ ବର୍ଷ ବୟସ ପର୍ଯ୍ୟନ୍ତ ବୋନସ୍ ($bonusAccrualYears ବର୍ଷ)।',
+    ];
+
+    return CalculationSummary(
+      titleEn: '${input.policyType.category} • ${input.policyType.labelEn}',
+      titleOr: '${input.policyType.category} • ${input.policyType.labelOr}',
+      subtitleEn: 'SA ${formatInr(input.sumAssured)} • ${mode.labelEn} • Age ${input.entryAge}',
+      subtitleOr: 'ବୀମା ରାଶି ${formatInr(input.sumAssured)} • ${mode.labelOr} • ବୟସ ${input.entryAge}',
+      rateBadge: 'Bonus ₹${bonusRatePer1000.toStringAsFixed(0)}/₹1k',
+      youPayLabelEn: 'Net Premium (${mode.labelEn})',
+      youPayLabelOr: 'ପ୍ରିମିୟମ୍ (${mode.labelOr})',
+      youPayDisplay: formatInr(netPayableYear1),
+      youGetLabelEn: 'Est. Maturity Value',
+      youGetLabelOr: 'ଆନୁମାନିକ ପରିପକ୍ୱତା',
+      youGetDisplay: formatInr(totalEstimatedMaturityValue),
+      gainLabelEn: 'Est. Bonus',
+      gainLabelOr: 'ଆନୁମାନିକ ବୋନସ୍',
+      gainDisplay: '+${formatInr(estimatedAccruedBonus + terminalBonus)}',
+      tenureDisplayEn: '$premiumPayingYears Yrs Pay / $bonusAccrualYears Yrs Term',
+      tenureDisplayOr: '$premiumPayingYears ବର୍ଷ ଦେୟ / $bonusAccrualYears ବର୍ଷ ଅବଧି',
+      breakdownRows: [
+        BreakdownRow(
+          labelEn: 'Tabular Rate (per ₹1,000 SA)',
+          labelOr: 'ସାରଣୀ ଦର (ପ୍ରତି ₹୧,୦୦୦)',
+          value: '₹${ratePer1000.toStringAsFixed(2)}',
+        ),
+        BreakdownRow(
+          labelEn: 'Base Premium (${mode.labelEn})',
+          labelOr: 'ମୂଳ ପ୍ରିମିୟମ୍ (${mode.labelOr})',
+          value: formatInr(basePremium, decimals: 2),
+        ),
+        BreakdownRow(
+          labelEn: 'High Sum Assured Rebate',
+          labelOr: 'ଉଚ୍ଚ ବୀମା ରାଶି ରିହାତି',
+          value: '-${formatInr(highSaRebate, decimals: 2)}',
+        ),
+        BreakdownRow(
+          labelEn: 'Modal Rebate Savings (vs Monthly)',
+          labelOr: 'ମୋଡାଲ୍ ରିହାତି ସଞ୍ଚୟ',
+          value: modalRebateSavings > 0
+              ? 'Saved ${formatInr(modalRebateSavings, decimals: 2)}'
+              : '₹0',
+        ),
+        BreakdownRow(
+          labelEn: 'GST Year 1 (${gstYear1Percent.toStringAsFixed(2)}%)',
+          labelOr: 'ପ୍ରଥମ ବର୍ଷ GST (${gstYear1Percent.toStringAsFixed(2)}%)',
+          value: formatInr(gstYear1, decimals: 2),
+        ),
+        BreakdownRow(
+          labelEn: 'GST Year 2+ (${gstYear2PlusPercent.toStringAsFixed(2)}%)',
+          labelOr: '୨ୟ+ ବର୍ଷ GST (${gstYear2PlusPercent.toStringAsFixed(2)}%)',
+          value: formatInr(gstYear2Plus, decimals: 2),
+        ),
+        BreakdownRow(
+          labelEn: 'Net Payable (Yr 1 / Yr 2+)',
+          labelOr: 'ନିଟ୍ ଦେୟ (୧ମ / ୨ୟ+ ବର୍ଷ)',
+          value: gstYear1 == gstYear2Plus
+              ? formatInr(netPayableYear1)
+              : '${formatInr(netPayableYear1)} / ${formatInr(netPayableYear2Plus)}',
+          isHighlighted: true,
+        ),
+        BreakdownRow(
+          labelEn: 'Total Premium Paid ($premiumPayingYears yrs)',
+          labelOr: 'ମୋଟ ପ୍ରିମିୟମ୍ ଦେୟ ($premiumPayingYears ବର୍ଷ)',
+          value: formatInr(totalPaid),
+        ),
+        BreakdownRow(
+          labelEn: 'Estimated Accrued Bonus ($bonusAccrualYears yrs)',
+          labelOr: 'ଆନୁମାନିକ ବୋନସ୍ ($bonusAccrualYears ବର୍ଷ)',
+          value: formatInr(estimatedAccruedBonus),
+        ),
+        if (terminalBonus > 0)
+          BreakdownRow(
+            labelEn: 'Terminal Bonus (≥20 yrs)',
+            labelOr: 'ଟର୍ମିନାଲ୍ ବୋନସ୍',
+            value: formatInr(terminalBonus),
+          ),
+        BreakdownRow(
+          labelEn: 'Total Estimated Maturity Value',
+          labelOr: 'ମୋଟ ଆନୁମାନିକ ପରିପକ୍ୱତା ରାଶି',
+          value: formatInr(totalEstimatedMaturityValue),
+          isHighlighted: true,
+        ),
+      ],
+      scheduleHeadersEn: survivalSchedule.isNotEmpty
+          ? const ['Milestone', 'Share', 'Payout']
+          : const [],
+      scheduleHeadersOr: survivalSchedule.isNotEmpty
+          ? const ['ସମୟ', 'ଅଂଶ', 'ପ୍ରାପ୍ତି']
+          : const [],
+      scheduleRows: survivalSchedule,
+      notesEn: notesEn,
+      notesOr: notesOr,
+    );
+  }
+}
+
+/// Official India Post PLI & RPLI Premium and Maturity Engine.
+class PliRpliCalculator {
+  const PliRpliCalculator(this.config);
+
+  final RatesConfig config;
+
+  /// Computes effective equivalent age for Yugal Suraksha using the official Schedule.
+  int computeYugalEquivalentAge(int age1, int age2) {
+    final lower = math.min(age1, age2);
+    final diff = (age1 - age2).abs();
+    final addition = config.pliRpliRules.yugalAgeDiffAddition[diff];
+    if (addition == null) {
+      throw ArgumentError('Age difference $diff exceeds Yugal Suraksha schedule limit (0-30 yrs).');
+    }
+    return lower + addition;
+  }
+
+  /// Calculates premium, rebates, GST slabs, total paid, bonus, and maturity value.
+  PliRpliResult calculate(PliRpliInput input) {
+    final policyConfig = config.premiumConfigs[input.policyType]!;
+    final bonusRate = config.bonusRates[input.policyType]!;
+    final rules = config.pliRpliRules;
+
+    if (input.sumAssured < policyConfig.minSumAssured ||
+        input.sumAssured > policyConfig.maxSumAssured) {
+      throw ArgumentError(
+        'Sum Assured must be between ${formatInr(policyConfig.minSumAssured)} and ${formatInr(policyConfig.maxSumAssured)}.',
+      );
+    }
+
+    int effectiveAge = input.entryAge;
+    if (input.policyType == PolicyType.yugalSuraksha) {
+      final spouse = input.spouseAge ?? input.entryAge;
+      effectiveAge = computeYugalEquivalentAge(input.entryAge, spouse);
+    }
+
+    if (effectiveAge < policyConfig.minEntryAge || effectiveAge > policyConfig.maxEntryAge) {
+      throw ArgumentError(
+        'Effective entry age ($effectiveAge) must be between ${policyConfig.minEntryAge} and ${policyConfig.maxEntryAge}.',
+      );
+    }
+
+    final int premiumPayingYears;
+    final int bonusAccrualYears;
+    switch (policyConfig.termMode) {
+      case 'maturity_age':
+        premiumPayingYears = input.selectedOption - input.entryAge;
+        bonusAccrualYears = premiumPayingYears;
+        if (premiumPayingYears < 5) {
+          throw ArgumentError('Minimum policy term is 5 years.');
+        }
+      case 'ceasing_age':
+        premiumPayingYears = input.selectedOption - input.entryAge;
+        bonusAccrualYears = (policyConfig.maturityAge ?? 80) - input.entryAge;
+        if (premiumPayingYears < 5) {
+          throw ArgumentError('Minimum premium-paying term is 5 years.');
+        }
+      case 'policy_term':
+        premiumPayingYears = input.selectedOption;
+        bonusAccrualYears = input.selectedOption;
+        if (policyConfig.maxMaturityAge != null &&
+            effectiveAge + input.selectedOption > policyConfig.maxMaturityAge!) {
+          throw ArgumentError(
+            'Effective age + term cannot exceed ${policyConfig.maxMaturityAge}.',
+          );
+        }
+      default:
+        throw StateError('Unsupported term mode: ${policyConfig.termMode}');
+    }
+
+    final availableModes = policyConfig.tables.entries
+        .where((e) => e.value.isAvailable)
+        .map((e) => e.key)
+        .toList();
+
+    final modeTable = policyConfig.tables[input.paymentMode]!;
+    if (!modeTable.isAvailable) {
+      return _unavailableResult(
+        input: input,
+        effectiveAge: effectiveAge,
+        premiumPayingYears: premiumPayingYears,
+        bonusAccrualYears: bonusAccrualYears,
+        bonusRate: bonusRate,
+        availableModes: availableModes,
+        reasonEn:
+            'Official ${input.paymentMode.labelEn} premium table (${modeTable.expectedDocument ?? 'missing PDF'}) is not yet loaded. Available modes: ${availableModes.map((m) => m.labelEn).join(', ')}.',
+        reasonOr:
+            '${input.paymentMode.labelOr} ପ୍ରିମିୟମ୍ ସାରଣୀ ଉପଲବ୍ଧ ନାହିଁ। ଉପଲବ୍ଧ ମୋଡ୍: ${availableModes.map((m) => m.labelOr).join(', ')}।',
+      );
+    }
+
+    final ratePer1000 = modeTable.lookupRatePer1000(effectiveAge, input.selectedOption);
+    if (ratePer1000 == null) {
+      return _unavailableResult(
+        input: input,
+        effectiveAge: effectiveAge,
+        premiumPayingYears: premiumPayingYears,
+        bonusAccrualYears: bonusAccrualYears,
+        bonusRate: bonusRate,
+        availableModes: availableModes,
+        reasonEn:
+            'No tabular rate found for age $effectiveAge and option ${input.selectedOption} in official PDF. ${policyConfig.note ?? ''}',
+        reasonOr:
+            'ବୟସ $effectiveAge ଏବଂ ବିକଳ୍ପ ${input.selectedOption} ପାଇଁ ସରକାରୀ ସାରଣୀରେ ଦର ନାହିଁ।',
+      );
+    }
+
+    final unitsOf1000 = input.sumAssured / 1000.0;
+    final basePremium = unitsOf1000 * ratePer1000;
+    final monthsInMode = input.paymentMode.monthsPerInstallment;
+
+    final double highSaRebate;
+    if (input.policyType == PolicyType.yugalSuraksha) {
+      if (input.sumAssured >= 40000) {
+        final extraBlocks = ((input.sumAssured - 40000) ~/ 10000);
+        highSaRebate =
+            (rules.yugalAt40kRebateMonthly + extraBlocks * rules.yugalPerExtra10kRebateMonthly) *
+                monthsInMode;
+      } else {
+        highSaRebate = 0.0;
+      }
+    } else {
+      highSaRebate =
+          (input.sumAssured ~/ 20000) * rules.standardHighSaRebatePer20kMonthly * monthsInMode;
+    }
+
+    // Show implicit modal savings compared to monthly mode when both tables exist.
+    double modalRebateSavings = 0.0;
+    if (input.paymentMode != PaymentMode.monthly) {
+      final monthlyTable = policyConfig.tables[PaymentMode.monthly];
+      final monthlyRate = monthlyTable?.lookupRatePer1000(effectiveAge, input.selectedOption);
+      if (monthlyRate != null) {
+        final monthlyEquivalent = unitsOf1000 * monthlyRate * monthsInMode;
+        modalRebateSavings = math.max(0.0, monthlyEquivalent - basePremium);
+      }
+    }
+
+    // Per India Post table note: net premium rounded off to next rupee.
+    final rawAfterRebate = math.max(0.0, basePremium - highSaRebate);
+    final taxablePremium = rawAfterRebate.ceilToDouble();
+
+    final gst1 = taxablePremium * (rules.year1GstPercent / 100.0);
+    final gst2 = taxablePremium * (rules.year2PlusGstPercent / 100.0);
+    final netYr1 = (taxablePremium + gst1).ceilToDouble();
+    final netYr2Plus = (taxablePremium + gst2).ceilToDouble();
+
+    final perYear = input.paymentMode.installmentsPerYear;
+    final totalPaid =
+        (netYr1 * perYear) + (netYr2Plus * perYear * math.max(0, premiumPayingYears - 1));
+
+    final annualBonus = unitsOf1000 * bonusRate;
+    final accruedBonus = annualBonus * bonusAccrualYears;
+
+    double terminalBonus = 0.0;
+    if (rules.terminalBonusEligibleTypes.contains(input.policyType.jsonKey) &&
+        bonusAccrualYears >= rules.terminalBonusMinTermYears) {
+      terminalBonus = math.min(
+        (input.sumAssured / 10000.0) * rules.terminalBonusPer10kSa,
+        rules.terminalBonusMaxCap,
+      );
+    }
+
+    final totalMaturity = input.sumAssured + accruedBonus + terminalBonus;
+
+    final survivalRows = <List<String>>[];
+    final survivalRule = policyConfig.survivalBenefits[input.selectedOption];
+    if (survivalRule != null) {
+      for (int i = 0; i < survivalRule.length; i++) {
+        final yr = survivalRule[i][0];
+        final pct = survivalRule[i][1];
+        final isLast = i == survivalRule.length - 1;
+        final amount = (input.sumAssured * pct / 100.0) + (isLast ? accruedBonus : 0.0);
+        survivalRows.add([
+          'Year $yr',
+          isLast ? '$pct% SA + Bonus' : '$pct% SA',
+          formatInr(amount.round()),
+        ]);
+      }
+    }
+
+    return PliRpliResult(
+      input: input,
+      isAvailable: true,
+      availableModes: availableModes,
+      effectiveAge: effectiveAge,
+      premiumPayingYears: premiumPayingYears,
+      bonusAccrualYears: bonusAccrualYears,
+      ratePer1000: ratePer1000,
+      basePremium: basePremium,
+      highSaRebate: highSaRebate,
+      modalRebateSavings: modalRebateSavings,
+      taxablePremium: taxablePremium,
+      gstYear1: gst1,
+      gstYear2Plus: gst2,
+      gstYear1Percent: rules.year1GstPercent,
+      gstYear2PlusPercent: rules.year2PlusGstPercent,
+      netPayableYear1: netYr1,
+      netPayableYear2Plus: netYr2Plus,
+      totalPaid: totalPaid,
+      bonusRatePer1000: bonusRate,
+      estimatedAccruedBonus: accruedBonus,
+      terminalBonus: terminalBonus,
+      totalEstimatedMaturityValue: totalMaturity,
+      survivalSchedule: survivalRows,
+    );
+  }
+
+  PliRpliResult _unavailableResult({
+    required PliRpliInput input,
+    required int effectiveAge,
+    required int premiumPayingYears,
+    required int bonusAccrualYears,
+    required double bonusRate,
+    required List<PaymentMode> availableModes,
+    required String reasonEn,
+    required String reasonOr,
+  }) {
+    return PliRpliResult(
+      input: input,
+      isAvailable: false,
+      unavailableReasonEn: reasonEn,
+      unavailableReasonOr: reasonOr,
+      availableModes: availableModes,
+      effectiveAge: effectiveAge,
+      premiumPayingYears: premiumPayingYears,
+      bonusAccrualYears: bonusAccrualYears,
+      ratePer1000: 0,
+      basePremium: 0,
+      highSaRebate: 0,
+      modalRebateSavings: 0,
+      taxablePremium: 0,
+      gstYear1: 0,
+      gstYear2Plus: 0,
+      gstYear1Percent: config.pliRpliRules.year1GstPercent,
+      gstYear2PlusPercent: config.pliRpliRules.year2PlusGstPercent,
+      netPayableYear1: 0,
+      netPayableYear2Plus: 0,
+      totalPaid: 0,
+      bonusRatePer1000: bonusRate,
+      estimatedAccruedBonus: 0,
+      terminalBonus: 0,
+      totalEstimatedMaturityValue: 0,
+    );
+  }
+}

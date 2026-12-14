@@ -1,0 +1,297 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:bpmhelper/calculators/pli_rpli_calculator.dart';
+import 'package:bpmhelper/calculators/small_savings_calculator.dart';
+import 'package:bpmhelper/models/rates_config.dart';
+import 'package:bpmhelper/services/rate_sync_service.dart';
+import 'package:bpmhelper/services/slip_generator.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _FakeHttpClient extends http.BaseClient {
+  _FakeHttpClient(this._handler);
+  final Future<http.Response> Function(http.BaseRequest request) _handler;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final resp = await _handler(request);
+    return http.StreamedResponse(
+      Stream.value(utf8.encode(resp.body)),
+      resp.statusCode,
+      headers: resp.headers,
+    );
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late String bundledRawJson;
+  late RatesConfig config;
+
+  setUpAll(() {
+    bundledRawJson = File('assets/data/rates.json').readAsStringSync();
+    config = RatesConfig.parseAndValidate(bundledRawJson);
+  });
+
+  group('Offline RateSyncService & Schema Validation', () {
+    test('loads bundled defaults into SharedPreferences and supports offline edits + GitHub sync + reset', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      final modifiedMap = jsonDecode(bundledRawJson) as Map<String, dynamic>;
+      modifiedMap['quarter_label'] = 'Q4 FY 2026-27 (Test)';
+      (modifiedMap['small_savings'] as Map<String, dynamic>)['rd_5yr']['rate'] = 7.0;
+
+      final fakeClient = _FakeHttpClient((req) async {
+        if (req.url.toString().contains('bad.json')) {
+          return http.Response('{"invalid": true}', 200);
+        }
+        return http.Response(jsonEncode(modifiedMap), 200);
+      });
+
+      final service = RateSyncService(prefs: prefs, httpClient: fakeClient);
+      final initCfg = await service.initialize();
+      expect(initCfg.smallSavings.rdRate, 6.7);
+      expect(service.isLocallyModified(), isFalse);
+
+      // Offline manual edit
+      final edited = initCfg.copyWith(
+        smallSavings: initCfg.smallSavings.copyWith(rdRate: 6.9),
+      );
+      await service.saveLocalRates(edited);
+      expect(service.loadLocalRates().smallSavings.rdRate, 6.9);
+      expect(service.isLocallyModified(), isTrue);
+
+      // Invalid remote JSON is rejected without overwriting local storage
+      await expectLater(
+        () => service.syncFromGithub(url: 'https://raw.githubusercontent.com/org/repo/main/bad.json'),
+        throwsFormatException,
+      );
+      expect(service.loadLocalRates().smallSavings.rdRate, 6.9);
+
+      // Valid remote JSON updates local storage and timestamp
+      final synced = await service.syncFromGithub(
+        url: 'https://raw.githubusercontent.com/org/repo/main/rates.json',
+      );
+      expect(synced.quarterLabel, 'Q4 FY 2026-27 (Test)');
+      expect(synced.smallSavings.rdRate, 7.0);
+      expect(service.getLastSyncedAt(), isNotNull);
+
+      // Reset to bundled defaults
+      final reset = await service.resetToBundledDefaults();
+      expect(reset.smallSavings.rdRate, 6.7);
+      expect(service.isLocallyModified(), isFalse);
+    });
+  });
+
+  group('Small Savings Engine (Official DoP Sample Figures)', () {
+    test('5-Yr RD: Rs 1,000/mo at 6.7% matures to Rs 71,366 + advance rebate & default fee', () {
+      final calc = SmallSavingsCalculator(config.smallSavings);
+      final rd = calc.calculateRd(
+        monthlyDeposit: 1000,
+        advanceMonths: 12,
+        defaultMonths: 3,
+      );
+      expect(rd.totalDeposited, 60000);
+      expect(rd.maturityValue.round(), 71366);
+      expect(rd.interestEarned.round(), 11366);
+      expect(rd.advanceRebate, 400); // Rs 40 per Rs 100 * 10
+      expect(rd.defaultFee, 30); // Rs 1 per Rs 100 * 10 * 3 months
+      expect(rd.isDiscontinuedRisk, isFalse);
+
+      final discontinued = calc.calculateRd(monthlyDeposit: 500, advanceMonths: 6, defaultMonths: 5);
+      expect(discontinued.advanceRebate, 50); // Rs 10 per Rs 100 * 5
+      expect(discontinued.isDiscontinuedRisk, isTrue);
+    });
+
+    test('SSA: Rs 10,000/yr at 8.2% for 15-yr deposit matures at 21 yrs to Rs 4,78,808', () {
+      final calc = SmallSavingsCalculator(config.smallSavings);
+      final ssa = calc.calculateSsa(depositAmount: 10000, isMonthly: false);
+      expect(ssa.totalDeposited, 150000);
+      expect(ssa.yearlyBreakdown.length, 21);
+      expect(ssa.yearlyBreakdown[15].deposit, 0); // Year 16 has no deposit
+      expect(ssa.maturityValue.round(), 478808);
+    });
+
+    test('TD (1, 2, 3, 5 Yr) on Rs 10,000 matches official annual interest payouts', () {
+      final calc = SmallSavingsCalculator(config.smallSavings);
+      expect(calc.calculateTd(principal: 10000, tenureYears: 1).annualInterestPayout.round(), 708);
+      expect(calc.calculateTd(principal: 10000, tenureYears: 2).annualInterestPayout.round(), 719);
+      expect(calc.calculateTd(principal: 10000, tenureYears: 3).annualInterestPayout.round(), 729);
+      expect(calc.calculateTd(principal: 10000, tenureYears: 5).annualInterestPayout.round(), 771);
+    });
+
+    test('MIS, SCSS, PPF, NSC, KVP, and SB match official India Post figures', () {
+      final calc = SmallSavingsCalculator(config.smallSavings);
+      // MIS Rs 10,000 @ 7.4% => ~Rs 62/mo; Rs 1,50,000 => Rs 925/mo
+      expect(calc.calculateMis(principal: 10000).periodicPayout.round(), 62);
+      expect(calc.calculateMis(principal: 150000).periodicPayout, closeTo(925.0, 0.01));
+
+      // SCSS Rs 10,000 @ 8.2% => Rs 205/qtr
+      expect(calc.calculateScss(principal: 10000).periodicPayout, closeTo(205.0, 0.01));
+
+      // PPF Rs 1,50,000/yr @ 7.1% for 15 yrs => Rs 40,68,209
+      expect(calc.calculatePpf(depositAmount: 150000).maturityValue.round(), 4068209);
+
+      // NSC Rs 10,000 @ 7.7% for 5 yrs => Rs 14,490
+      expect(calc.calculateNsc(principal: 10000).maturityValue.round(), 14490);
+
+      // KVP Rs 50,000 => doubles in 115 months to Rs 1,00,000
+      final kvp = calc.calculateKvp(principal: 50000);
+      expect(kvp.doublingMonths, 115);
+      expect(kvp.maturityValue, 100000);
+
+      // SB Rs 50,000 @ 4.0% for 12 months => Rs 2,000 interest
+      expect(calc.calculateSb(averageBalance: 50000).interestEarned, 2000);
+    });
+  });
+
+  group('PLI & RPLI Engine (Official Tables, GST Slabs & Missing Table Safety)', () {
+    test('PLI Santosh Age 30, Mat 50, SA 1,00,000 Monthly matches Table II + Bonus', () {
+      final calc = PliRpliCalculator(config);
+      final res = calc.calculate(
+        const PliRpliInput(
+          policyType: PolicyType.santosh,
+          entryAge: 30,
+          selectedOption: 50,
+          sumAssured: 100000,
+          paymentMode: PaymentMode.monthly,
+        ),
+      );
+      expect(res.isAvailable, isTrue);
+      expect(res.ratePer1000, 4.0); // Rs 20 / 5000 = Rs 4.00 per 1000
+      expect(res.basePremium, 400.0);
+      expect(res.highSaRebate, 5.0);
+      expect(res.netPayableYear1, 395.0);
+      expect(res.totalPaid, 395.0 * 240);
+      expect(res.estimatedAccruedBonus, 104000.0); // 100 * 52 * 20
+      expect(res.terminalBonus, 200.0);
+      expect(res.totalEstimatedMaturityValue, 204200.0);
+    });
+
+    test('PLI Santosh applies Year 1 vs Year 2+ GST slabs when configured', () {
+      final legacyGstConfig = config.copyWith(
+        pliRpliRules: config.pliRpliRules.copyWith(
+          year1GstPercent: 4.5,
+          year2PlusGstPercent: 2.25,
+        ),
+      );
+      final calc = PliRpliCalculator(legacyGstConfig);
+      final res = calc.calculate(
+        const PliRpliInput(
+          policyType: PolicyType.santosh,
+          entryAge: 30,
+          selectedOption: 50,
+          sumAssured: 100000,
+          paymentMode: PaymentMode.monthly,
+        ),
+      );
+      expect(res.gstYear1, closeTo(395 * 0.045, 0.01));
+      expect(res.gstYear2Plus, closeTo(395 * 0.0225, 0.01));
+      expect(res.netPayableYear1, greaterThan(res.netPayableYear2Plus));
+    });
+
+    test('RPLI Gram Santosh Age 30, Mat 50, SA 1,00,000 Yearly matches Table IX + Bonus', () {
+      final calc = PliRpliCalculator(config);
+      final res = calc.calculate(
+        const PliRpliInput(
+          policyType: PolicyType.gramSantosh,
+          entryAge: 30,
+          selectedOption: 50,
+          sumAssured: 100000,
+          paymentMode: PaymentMode.yearly,
+        ),
+      );
+      expect(res.isAvailable, isTrue);
+      expect(res.ratePer1000, 45.95);
+      expect(res.basePremium, 4595.0);
+      expect(res.highSaRebate, 60.0);
+      expect(res.netPayableYear1, 4535.0);
+      expect(res.estimatedAccruedBonus, 96000.0); // 100 * 48 * 20
+      expect(res.totalEstimatedMaturityValue, 196200.0);
+    });
+
+    test('RPLI Gram Priya Age 29 Monthly parses fixed comma rate (9.75) and survival payouts', () {
+      final calc = PliRpliCalculator(config);
+      final res = calc.calculate(
+        const PliRpliInput(
+          policyType: PolicyType.gramPriya,
+          entryAge: 29,
+          selectedOption: 10,
+          sumAssured: 50000,
+          paymentMode: PaymentMode.monthly,
+        ),
+      );
+      expect(res.isAvailable, isTrue);
+      expect(res.ratePer1000, 9.75);
+      expect(res.survivalSchedule.length, 3);
+      expect(res.estimatedAccruedBonus, 22500.0); // 50 * 45 * 10
+    });
+
+    test('PLI Yugal Suraksha computes equivalent age from Schedule and never invents missing mode rates', () {
+      final calc = PliRpliCalculator(config);
+      expect(calc.computeYugalEquivalentAge(30, 21), 26); // diff 9 => +5 to 21
+
+      final valid = calc.calculate(
+        const PliRpliInput(
+          policyType: PolicyType.yugalSuraksha,
+          entryAge: 30,
+          spouseAge: 21,
+          selectedOption: 15,
+          sumAssured: 100000,
+          paymentMode: PaymentMode.monthly,
+        ),
+      );
+      expect(valid.isAvailable, isTrue);
+      expect(valid.effectiveAge, 26);
+      expect(valid.highSaRebate, 7.0); // Rs 1 at 40k + Rs 6 for 60k excess
+
+      final missingQuarterly = calc.calculate(
+        const PliRpliInput(
+          policyType: PolicyType.suraksha,
+          entryAge: 30,
+          selectedOption: 60,
+          sumAssured: 100000,
+          paymentMode: PaymentMode.quarterly,
+        ),
+      );
+      expect(missingQuarterly.isAvailable, isFalse);
+      expect(missingQuarterly.availableModes, [PaymentMode.monthly]);
+    });
+
+    test('SlipGenerator creates valid offline English and Odia PDF bytes and text slips', () async {
+      final rd = SmallSavingsCalculator(config.smallSavings).calculateRd(monthlyDeposit: 1000);
+      final summary = rd.toSummary();
+
+      final textEn = SlipGenerator.buildTextSlip(
+        summary,
+        isOdia: false,
+        quarterLabel: config.quarterLabel,
+      );
+      final textOr = SlipGenerator.buildTextSlip(
+        summary,
+        isOdia: true,
+        quarterLabel: config.quarterLabel,
+      );
+      expect(textEn, contains('₹71,366'));
+      expect(textOr, contains('୫-ବର୍ଷୀୟ ରେକରିଂ ଡିପୋଜିଟ୍'));
+
+      final pdfEn = await SlipGenerator.buildPdfBytes(
+        summary,
+        isOdia: false,
+        quarterLabel: config.quarterLabel,
+      );
+      final pdfOr = await SlipGenerator.buildPdfBytes(
+        summary,
+        isOdia: true,
+        quarterLabel: config.quarterLabel,
+      );
+      expect(pdfEn.length, greaterThan(1000));
+      expect(pdfOr.length, greaterThan(1000));
+      expect(String.fromCharCodes(pdfOr.take(5)), '%PDF-');
+    });
+  });
+}
