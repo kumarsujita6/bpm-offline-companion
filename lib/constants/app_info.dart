@@ -3,7 +3,7 @@ class AppInfo {
   AppInfo._();
 
   static const String appName = 'BPM Offline Companion';
-  static const String appVersion = '1.1.1';
+  static const String appVersion = '1.1.2';
   static const String creditLine1 = 'Developed & Hosted by Sujit Kumar Mishra';
   static const String creditLine2 = 'BPM, Ghodapalan BO, KabiSuryanagar SO';
   static const String slipFooter =

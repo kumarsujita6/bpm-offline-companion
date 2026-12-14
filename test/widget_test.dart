@@ -115,7 +115,7 @@ void main() {
           .first,
     );
     expect(find.text('About This App'), findsOneWidget);
-    expect(find.text('v1.1.1'), findsOneWidget);
+    expect(find.text('v1.1.2'), findsOneWidget);
     expect(find.text('Developed & Hosted by Sujit Kumar Mishra'), findsOneWidget);
     expect(find.text('BPM, Ghodapalan BO, KabiSuryanagar SO'), findsOneWidget);
   });

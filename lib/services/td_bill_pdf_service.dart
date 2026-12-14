@@ -46,6 +46,7 @@ class TdBillPdfService {
     final bold9 = pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold);
     final reg9 = const pw.TextStyle(fontSize: 9);
     final bold8 = pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold);
+    final headerStyle = pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold);
     final reg8 = const pw.TextStyle(fontSize: 8);
 
     const columnWidths = <int, pw.TableColumnWidth>{
@@ -53,10 +54,10 @@ class TdBillPdfService {
       1: pw.FlexColumnWidth(1.5), // ACCOUNT NO.
       2: pw.FlexColumnWidth(1.1), // PR NO.
       3: pw.FixedColumnWidth(54), // DATE
-      4: pw.FlexColumnWidth(2.1), // NAME OF DEPOSITOR
+      4: pw.FlexColumnWidth(2.0), // NAME OF DEPOSITOR
       5: pw.FlexColumnWidth(1.3), // DEPOSIT AMOUNT
-      6: pw.FixedColumnWidth(46), // TERM OF DEPOSIT
-      7: pw.FixedColumnWidth(44), // RATE OF INCENTIVE
+      6: pw.FixedColumnWidth(48), // TERM OF DEPOSIT
+      7: pw.FixedColumnWidth(54), // RATE OF INCENTIVE
       8: pw.FlexColumnWidth(1.3), // INCENTIVE AMOUNT
     };
 
@@ -73,19 +74,21 @@ class TdBillPdfService {
       );
     }
 
+    const headerPadding = pw.EdgeInsets.symmetric(horizontal: 3, vertical: 4);
+
     final headerRow = pw.TableRow(
       repeat: true,
       decoration: const pw.BoxDecoration(color: PdfColors.grey200),
       children: [
-        cell('SR NO.', style: bold8, align: pw.Alignment.center),
-        cell('ACCOUNT NO.', style: bold8, align: pw.Alignment.center),
-        cell('PR NO.', style: bold8, align: pw.Alignment.center),
-        cell('DATE', style: bold8, align: pw.Alignment.center),
-        cell('NAME OF DEPOSITOR', style: bold8, align: pw.Alignment.centerLeft),
-        cell('DEPOSIT AMOUNT', style: bold8, align: pw.Alignment.centerRight),
-        cell('TERM OF DEPOSIT', style: bold8, align: pw.Alignment.center),
-        cell('RATE OF INCENTIVE', style: bold8, align: pw.Alignment.center),
-        cell('INCENTIVE AMOUNT', style: bold8, align: pw.Alignment.centerRight),
+        cell('SR NO.', style: headerStyle, align: pw.Alignment.center, padding: headerPadding),
+        cell('ACCOUNT NO.', style: headerStyle, align: pw.Alignment.center, padding: headerPadding),
+        cell('PR NO.', style: headerStyle, align: pw.Alignment.center, padding: headerPadding),
+        cell('DATE', style: headerStyle, align: pw.Alignment.center, padding: headerPadding),
+        cell('NAME OF DEPOSITOR', style: headerStyle, align: pw.Alignment.centerLeft, padding: headerPadding),
+        cell('DEPOSIT AMOUNT', style: headerStyle, align: pw.Alignment.centerRight, padding: headerPadding),
+        cell('TERM OF DEPOSIT', style: headerStyle, align: pw.Alignment.center, padding: headerPadding),
+        cell('RATE OF INCENTIVE', style: headerStyle, align: pw.Alignment.center, padding: headerPadding),
+        cell('INCENTIVE AMOUNT', style: headerStyle, align: pw.Alignment.centerRight, padding: headerPadding),
       ],
     );
 
@@ -242,7 +245,7 @@ class TdBillPdfService {
                 text: pw.TextSpan(
                   style: reg9,
                   children: [
-                    const pw.TextSpan(text: 'Received Rupees (in words): '),
+                    const pw.TextSpan(text: 'Rupees (in words): '),
                     pw.TextSpan(
                       text: wordsOnly,
                       style: pw.TextStyle(
@@ -291,7 +294,7 @@ class TdBillPdfService {
                   crossAxisAlignment: pw.CrossAxisAlignment.stretch,
                   children: [
                     pw.Text(
-                      'Incentive amount of Rs. $totalIncentiveStr',
+                      'Received incentive amount of Rs. $totalIncentiveStr',
                       style: reg9,
                     ),
                     pw.SizedBox(height: 3),
