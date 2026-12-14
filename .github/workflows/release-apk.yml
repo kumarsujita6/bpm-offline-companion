@@ -46,11 +46,23 @@ jobs:
       - name: Build release APK
         run: flutter build apk --release
 
+      - name: Prepare versioned APK filename
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            VERSION="${{ github.ref_name }}"
+          elif [[ -n "${{ inputs.tag_name }}" ]]; then
+            VERSION="${{ inputs.tag_name }}"
+          else
+            VERSION="build-${{ github.run_number }}"
+          fi
+          echo "APK_VERSION=${VERSION}" >> "$GITHUB_ENV"
+          cp build/app/outputs/flutter-apk/app-release.apk "BPM-Offline-Companion-${VERSION}.apk"
+
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: bpm-offline-companion-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: BPM-Offline-Companion-${{ env.APK_VERSION }}
+          path: BPM-Offline-Companion-${{ env.APK_VERSION }}.apk
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || inputs.tag_name != ''
@@ -58,5 +70,5 @@ jobs:
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag_name }}
           name: BPM Offline Companion ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag_name }}
-          files: build/app/outputs/flutter-apk/app-release.apk
+          files: BPM-Offline-Companion-${{ env.APK_VERSION }}.apk
           generate_release_notes: true
