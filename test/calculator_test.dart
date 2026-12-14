@@ -85,6 +85,40 @@ void main() {
       expect(reset.smallSavings.rdRate, 6.7);
       expect(service.isLocallyModified(), isFalse);
     });
+
+    test('uses built-in GitHub Raw URL by default and silent auto-sync updates only when newer', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      // 1. Default URL check & offline failure returns null silently
+      final offlineClient = _FakeHttpClient((_) async => throw const SocketException('Offline'));
+      final offlineService = RateSyncService(prefs: prefs, httpClient: offlineClient);
+      await offlineService.initialize();
+      expect(offlineService.getGithubUrl(), RateSyncService.defaultGithubUrl);
+      expect(offlineService.isUsingCustomUrl(), isFalse);
+      expect(await offlineService.tryAutoSyncOnStartup(), isNull);
+
+      // 2. Same quarter_label and last_verified_date returns null (no redundant update)
+      final sameClient = _FakeHttpClient((req) async {
+        expect(req.url.toString(), RateSyncService.defaultGithubUrl);
+        return http.Response(bundledRawJson, 200);
+      });
+      final sameService = RateSyncService(prefs: prefs, httpClient: sameClient);
+      expect(await sameService.tryAutoSyncOnStartup(), isNull);
+
+      // 3. Newer last_verified_date saves and returns updated RatesConfig
+      final newerMap = jsonDecode(bundledRawJson) as Map<String, dynamic>;
+      newerMap['quarter_label'] = 'Q4 FY 2026-27 (01 Jan 2027 - 31 Mar 2027)';
+      newerMap['last_verified_date'] = '2027-01-01';
+      (newerMap['small_savings'] as Map<String, dynamic>)['rd_5yr']['rate'] = 6.8;
+
+      final newerClient = _FakeHttpClient((_) async => http.Response(jsonEncode(newerMap), 200));
+      final newerService = RateSyncService(prefs: prefs, httpClient: newerClient);
+      final updated = await newerService.tryAutoSyncOnStartup();
+      expect(updated, isNotNull);
+      expect(updated!.smallSavings.rdRate, 6.8);
+      expect(newerService.loadLocalRates().quarterLabel, 'Q4 FY 2026-27 (01 Jan 2027 - 31 Mar 2027)');
+    });
   });
 
   group('Small Savings Engine (Official DoP Sample Figures)', () {

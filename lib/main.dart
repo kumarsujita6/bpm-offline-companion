@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -24,18 +26,44 @@ class BpmOfflineCompanionApp extends StatefulWidget {
     super.key,
     required this.rateSyncService,
     required this.initialRates,
+    this.enableAutoSyncOnStartup = true,
   });
 
   final RateSyncService rateSyncService;
   final RatesConfig initialRates;
+  final bool enableAutoSyncOnStartup;
 
   @override
   State<BpmOfflineCompanionApp> createState() => _BpmOfflineCompanionAppState();
 }
 
 class _BpmOfflineCompanionAppState extends State<BpmOfflineCompanionApp> {
+  final GlobalKey<ScaffoldMessengerState> _scaffoldMessengerKey =
+      GlobalKey<ScaffoldMessengerState>();
+
   late RatesConfig _rates = widget.initialRates;
   bool _isDarkMode = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.enableAutoSyncOnStartup) {
+      unawaited(_runSilentStartupSync());
+    }
+  }
+
+  Future<void> _runSilentStartupSync() async {
+    final updated = await widget.rateSyncService.tryAutoSyncOnStartup();
+    if (updated == null || !mounted) return;
+    setState(() => _rates = updated);
+    _scaffoldMessengerKey.currentState?.showSnackBar(
+      SnackBar(
+        content: Text('Updated rates synced (${updated.quarterLabel})'),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
+      ),
+    );
+  }
 
   ThemeData _buildTheme(Brightness brightness) {
     const indiaPostRed = Color(0xFFB71C1C);
@@ -89,6 +117,7 @@ class _BpmOfflineCompanionAppState extends State<BpmOfflineCompanionApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'BPM Offline Companion',
+      scaffoldMessengerKey: _scaffoldMessengerKey,
       debugShowCheckedModeBanner: false,
       themeMode: _isDarkMode ? ThemeMode.dark : ThemeMode.light,
       theme: _buildTheme(Brightness.light),

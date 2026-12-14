@@ -213,13 +213,13 @@ class _RateManagerScreenState extends State<RateManagerScreen> {
     });
     try {
       final url = _githubUrlController.text.trim();
-      await widget.rateSyncService.setGithubUrl(url);
       final synced = await widget.rateSyncService.syncFromGithub(url: url);
+      _githubUrlController.text = widget.rateSyncService.getGithubUrl();
       _populateControllersFrom(synced);
       widget.onRatesUpdated(synced);
       setState(() {
         _rates = synced;
-        _statusMessage = 'Synced latest rates (${synced.quarterLabel}) cleanly!';
+        _statusMessage = 'Rates checked & synced (${synced.quarterLabel})!';
         _statusIsError = false;
       });
     } catch (e) {
@@ -344,7 +344,7 @@ class _RateManagerScreenState extends State<RateManagerScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'GitHub Raw Rate Sync',
+                          'Official Rate Updates',
                           style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
                         ),
                       ),
@@ -353,49 +353,82 @@ class _RateManagerScreenState extends State<RateManagerScreen> {
                   const SizedBox(height: 6),
                   Text(
                     lastSynced == null
-                        ? 'Never synced from GitHub (using ${isModified ? 'manual offline edits' : 'bundled offline rates'})'
-                        : 'Last synced: ${DateFormat('dd MMM yyyy, HH:mm').format(lastSynced)}',
+                        ? 'Not yet synced online (using ${isModified ? 'manual offline edits' : 'bundled offline rates'})'
+                        : 'Last checked: ${DateFormat('dd MMM yyyy, HH:mm').format(lastSynced)}',
                     style: theme.textTheme.bodySmall,
                   ),
                   const SizedBox(height: 12),
-                  TextField(
-                    controller: _githubUrlController,
-                    keyboardType: TextInputType.url,
-                    decoration: const InputDecoration(
-                      labelText: 'GitHub Raw rates.json URL',
-                      hintText: RateSyncService.defaultGithubUrlPlaceholder,
-                      border: OutlineInputBorder(),
-                    ),
+                  FilledButton.icon(
+                    onPressed: _isSyncing ? null : _syncFromGithub,
+                    icon: _isSyncing
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.sync),
+                    label: Text(_isSyncing ? 'Checking...' : 'Check for Latest Rates'),
                   ),
-                  const SizedBox(height: 10),
-                  Row(
+                  const SizedBox(height: 8),
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: const EdgeInsets.only(top: 8),
+                    title: Text(
+                      'Advanced',
+                      style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      widget.rateSyncService.isUsingCustomUrl()
+                          ? 'Custom sync URL active'
+                          : 'Using built-in GitHub rates URL',
+                      style: theme.textTheme.bodySmall,
+                    ),
                     children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: _isSyncing ? null : _syncFromGithub,
-                          icon: _isSyncing
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : const Icon(Icons.sync),
-                          label: Text(_isSyncing ? 'Syncing...' : 'Sync Latest Rates'),
+                      TextField(
+                        controller: _githubUrlController,
+                        keyboardType: TextInputType.url,
+                        decoration: const InputDecoration(
+                          labelText: 'Custom GitHub Raw rates.json URL',
+                          hintText: RateSyncService.defaultGithubUrl,
+                          border: OutlineInputBorder(),
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      OutlinedButton(
-                        onPressed: () async {
-                          await widget.rateSyncService
-                              .setGithubUrl(_githubUrlController.text);
-                          if (mounted) {
-                            setState(() {
-                              _statusMessage = 'Saved GitHub URL locally.';
-                              _statusIsError = false;
-                            });
-                          }
-                        },
-                        child: const Text('Save URL'),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () async {
+                                await widget.rateSyncService
+                                    .setGithubUrl(_githubUrlController.text);
+                                _githubUrlController.text =
+                                    widget.rateSyncService.getGithubUrl();
+                                if (mounted) {
+                                  setState(() {
+                                    _statusMessage = 'Saved sync URL locally.';
+                                    _statusIsError = false;
+                                  });
+                                }
+                              },
+                              child: const Text('Save URL'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          TextButton(
+                            onPressed: () async {
+                              await widget.rateSyncService.setGithubUrl('');
+                              _githubUrlController.text =
+                                  widget.rateSyncService.getGithubUrl();
+                              if (mounted) {
+                                setState(() {
+                                  _statusMessage = 'Restored built-in default URL.';
+                                  _statusIsError = false;
+                                });
+                              }
+                            },
+                            child: const Text('Use Default URL'),
+                          ),
+                        ],
                       ),
                     ],
                   ),

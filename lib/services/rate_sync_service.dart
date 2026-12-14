@@ -22,8 +22,8 @@ class RateSyncService {
   static const String _isModifiedKey = 'bpm_rates_is_modified_v1';
 
   static const String bundledAssetPath = 'assets/data/rates.json';
-  static const String defaultGithubUrlPlaceholder =
-      'https://raw.githubusercontent.com/<username>/<repo>/main/assets/data/rates.json';
+  static const String defaultGithubUrl =
+      'https://raw.githubusercontent.com/kumarsujita6/bpm-offline-companion/main/assets/data/rates.json';
 
   final SharedPreferences _prefs;
   final AssetBundle _bundle;
@@ -69,12 +69,24 @@ class RateSyncService {
     return parsed;
   }
 
+  /// Returns the active sync URL (custom override if saved, else built-in default).
   String getGithubUrl() {
-    return _prefs.getString(_githubUrlKey) ?? '';
+    final stored = (_prefs.getString(_githubUrlKey) ?? '').trim();
+    return stored.isEmpty ? defaultGithubUrl : stored;
+  }
+
+  bool isUsingCustomUrl() {
+    final stored = (_prefs.getString(_githubUrlKey) ?? '').trim();
+    return stored.isNotEmpty && stored != defaultGithubUrl;
   }
 
   Future<void> setGithubUrl(String url) async {
-    await _prefs.setString(_githubUrlKey, url.trim());
+    final trimmed = url.trim();
+    if (trimmed.isEmpty || trimmed == defaultGithubUrl) {
+      await _prefs.remove(_githubUrlKey);
+    } else {
+      await _prefs.setString(_githubUrlKey, trimmed);
+    }
   }
 
   DateTime? getLastSyncedAt() {
@@ -85,28 +97,66 @@ class RateSyncService {
 
   bool isLocallyModified() => _prefs.getBool(_isModifiedKey) ?? false;
 
-  /// Fetches remote `rates.json`, validates schema, saves locally, and updates timestamp.
-  Future<RatesConfig> syncFromGithub({String? url}) async {
-    final target = (url ?? getGithubUrl()).trim();
-    if (target.isEmpty || target.contains('<username>')) {
-      throw const FormatException('Please enter a valid GitHub Raw rates.json URL.');
+  /// Returns true when [remote] carries a newer `last_verified_date` or updated `quarter_label`.
+  static bool isRemoteNewer(RatesConfig remote, RatesConfig local) {
+    final remoteDate = DateTime.tryParse(remote.lastVerifiedDate);
+    final localDate = DateTime.tryParse(local.lastVerifiedDate);
+    if (remoteDate != null && localDate != null) {
+      if (remoteDate.isAfter(localDate)) return true;
+      if (remoteDate.isBefore(localDate)) return false;
+      return remote.quarterLabel != local.quarterLabel;
     }
-    final uri = Uri.tryParse(target);
+    return remote.lastVerifiedDate != local.lastVerifiedDate ||
+        remote.quarterLabel != local.quarterLabel;
+  }
+
+  Future<RatesConfig> _fetchAndValidate(
+    String targetUrl, {
+    required Duration timeout,
+  }) async {
+    final uri = Uri.tryParse(targetUrl);
     if (uri == null || !uri.hasScheme || (uri.scheme != 'https' && uri.scheme != 'http')) {
       throw const FormatException('URL must start with https:// or http://');
     }
-
-    final response = await _httpClient.get(uri).timeout(const Duration(seconds: 15));
+    final response = await _httpClient.get(uri).timeout(timeout);
     if (response.statusCode != 200) {
       throw HttpSyncException('HTTP ${response.statusCode} while fetching rates.json');
     }
+    return RatesConfig.parseAndValidate(response.body);
+  }
 
-    final validated = RatesConfig.parseAndValidate(response.body);
+  /// Fetches remote `rates.json`, validates schema, saves locally, and updates timestamp.
+  Future<RatesConfig> syncFromGithub({
+    String? url,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final rawTarget = (url ?? '').trim();
+    final target = rawTarget.isEmpty ? getGithubUrl() : rawTarget;
+    final validated = await _fetchAndValidate(target, timeout: timeout);
     await _prefs.setString(_ratesJsonKey, validated.toJsonString());
-    await _prefs.setString(_githubUrlKey, target);
+    await setGithubUrl(target);
     await _prefs.setString(_lastSyncedIsoKey, DateTime.now().toIso8601String());
     await _prefs.setBool(_isModifiedKey, false);
     return validated;
+  }
+
+  /// Silent background startup check (4s timeout); saves and returns config only if newer.
+  Future<RatesConfig?> tryAutoSyncOnStartup({
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    try {
+      final local = loadLocalRates();
+      final remote = await _fetchAndValidate(getGithubUrl(), timeout: timeout);
+      await _prefs.setString(_lastSyncedIsoKey, DateTime.now().toIso8601String());
+      if (!isRemoteNewer(remote, local)) {
+        return null;
+      }
+      await _prefs.setString(_ratesJsonKey, remote.toJsonString());
+      await _prefs.setBool(_isModifiedKey, false);
+      return remote;
+    } catch (_) {
+      return null;
+    }
   }
 }
 
