@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bpmhelper/main.dart';
+import 'package:bpmhelper/models/article_tracking.dart';
 import 'package:bpmhelper/models/rates_config.dart';
+import 'package:bpmhelper/services/article_tracking_service.dart';
 import 'package:bpmhelper/services/rate_sync_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -115,7 +117,7 @@ void main() {
           .first,
     );
     expect(find.text('About This App'), findsOneWidget);
-    expect(find.text('v1.1.2'), findsOneWidget);
+    expect(find.text('v1.2.0'), findsOneWidget);
     expect(find.text('Developed & Hosted by Sujit Kumar Mishra'), findsOneWidget);
     expect(find.text('BPM, Ghodapalan BO, KabiSuryanagar SO'), findsOneWidget);
   });
@@ -161,5 +163,108 @@ void main() {
     expect(find.text('Sita Devi'), findsOneWidget);
     expect(find.text('₹250.00'), findsWidgets);
     expect(find.text('Rupees (in words): Two Hundred Fifty Only'), findsOneWidget);
+  });
+
+  testWidgets('Article Tracker opens from dashboard, displays offline cache, validates input, and removes history', (tester) async {
+    final raw = File('assets/data/rates.json').readAsStringSync();
+    SharedPreferences.setMockInitialValues({'bpm_rates_json_v1': raw});
+    final prefs = await SharedPreferences.getInstance();
+    final trackingService = ArticleTrackingService(prefs: prefs);
+    await trackingService.saveResult(
+      ArticleTrackingResult(
+        consignmentNumber: 'EE123456789IN',
+        customerNote: 'Ramesh - Passbook',
+        summary: const TrackingSummary(
+          bookedAt: 'Berhampur HO',
+          bookedOn: '12/12/2026 11:00:00',
+          destinationPincode: '761104',
+          articleType: 'Inland Speed Post',
+          deliveryLocation: 'Ghodapalan BO',
+          currentStatus: 'Item Delivered(Addressee)',
+        ),
+        events: const [
+          TrackingEvent(
+            date: '14/12/2026',
+            time: '15:20:00',
+            office: 'Ghodapalan BO',
+            event: 'Item Delivered(Addressee)',
+          ),
+          TrackingEvent(
+            date: '12/12/2026',
+            time: '11:00:00',
+            office: 'Berhampur HO',
+            event: 'Item Booked',
+          ),
+        ],
+        fetchedAt: DateTime(2026, 12, 14, 16, 0),
+      ),
+    );
+
+    final rateService = RateSyncService(prefs: prefs);
+    final rates = RatesConfig.parseAndValidate(raw);
+
+    await tester.pumpWidget(
+      BpmOfflineCompanionApp(
+        rateSyncService: rateService,
+        initialRates: rates,
+        enableAutoSyncOnStartup: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Article Tracker'),
+      250,
+    );
+    expect(find.text('Scan Barcode & Track Speed/Regd Post'), findsOneWidget);
+
+    await tester.tap(find.text('Article Tracker'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Scan Barcode'), findsOneWidget);
+
+    // Consignment input auto-uppercases lowercase text and validates length.
+    final listScrollable = find
+        .descendant(
+          of: find.byType(ListView).last,
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final consignmentField = find.widgetWithText(TextFormField, 'Consignment Number');
+    await tester.enterText(consignmentField, 'rk123');
+    await tester.pumpAndSettle();
+    expect(find.text('RK123'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('Track Article'), 200, scrollable: listScrollable);
+    await tester.tap(find.text('Track Article'));
+    await tester.pumpAndSettle();
+    expect(find.text('Consignment number must be exactly 13 characters'), findsOneWidget);
+
+    // Scroll to cached tracking result, timeline, share action, and offline history.
+    await tester.scrollUntilVisible(find.text('EE123456789IN'), 200, scrollable: listScrollable);
+    expect(find.text('EE123456789IN'), findsWidgets);
+
+    await tester.scrollUntilVisible(
+      find.text('Share Status (WhatsApp / Text)'),
+      200,
+      scrollable: listScrollable,
+    );
+    expect(find.text('Share Status (WhatsApp / Text)'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('Delivery Timeline'), 200, scrollable: listScrollable);
+    expect(find.text('Delivery Timeline'), findsOneWidget);
+    expect(find.text('Item Delivered(Addressee)'), findsWidgets);
+    expect(find.text('Item Booked'), findsOneWidget);
+
+    // Delete saved history item from offline cache.
+    await tester.scrollUntilVisible(
+      find.byTooltip('Remove from history'),
+      250,
+      scrollable: listScrollable,
+    );
+    expect(find.text('Saved Offline History'), findsOneWidget);
+    await tester.tap(find.byTooltip('Remove from history'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 saved'), findsOneWidget);
   });
 }

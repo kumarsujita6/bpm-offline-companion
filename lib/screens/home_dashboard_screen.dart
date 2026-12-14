@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_info.dart';
 import '../models/rates_config.dart';
+import '../services/article_tracking_service.dart';
 import '../services/rate_sync_service.dart';
 import '../services/td_commission_service.dart';
+import 'article_tracker_screen.dart';
 import 'pli_rpli_screen.dart';
 import 'rate_manager_screen.dart';
 import 'small_savings_screen.dart';
@@ -64,6 +66,16 @@ class HomeDashboardScreen extends StatelessWidget {
       MaterialPageRoute<void>(
         builder: (_) => TdCommissionBillScreen(
           service: TdCommissionService(prefs: rateSyncService.prefs),
+        ),
+      ),
+    );
+  }
+
+  void _openArticleTracker(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ArticleTrackerScreen(
+          trackingService: ArticleTrackingService(prefs: rateSyncService.prefs),
         ),
       ),
     );
@@ -183,6 +195,14 @@ class HomeDashboardScreen extends StatelessWidget {
             subtitle: 'Monthly BPM Incentive Claim & PDF',
             accentColor: Colors.teal.shade700,
             onTap: () => _openTdCommissionBill(context),
+          ),
+          const SizedBox(height: 14),
+          _DashboardTile(
+            icon: Icons.qr_code_scanner,
+            title: 'Article Tracker',
+            subtitle: 'Scan Barcode & Track Speed/Regd Post',
+            accentColor: Colors.indigo.shade700,
+            onTap: () => _openArticleTracker(context),
           ),
           const SizedBox(height: 14),
           _DashboardTile(
