@@ -3,9 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/app_info.dart';
 import '../models/rates_config.dart';
 import '../services/rate_sync_service.dart';
+import '../services/td_commission_service.dart';
 import 'pli_rpli_screen.dart';
 import 'rate_manager_screen.dart';
 import 'small_savings_screen.dart';
+import 'td_commission_bill_screen.dart';
 
 class HomeDashboardScreen extends StatelessWidget {
   const HomeDashboardScreen({
@@ -52,6 +54,16 @@ class HomeDashboardScreen extends StatelessWidget {
           rateSyncService: rateSyncService,
           initialRates: ratesConfig,
           onRatesUpdated: onRatesUpdated,
+        ),
+      ),
+    );
+  }
+
+  void _openTdCommissionBill(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TdCommissionBillScreen(
+          service: TdCommissionService(prefs: rateSyncService.prefs),
         ),
       ),
     );
@@ -163,6 +175,14 @@ class HomeDashboardScreen extends StatelessWidget {
                 onPressed: () => _openPliRpli(context, filter: 'RPLI'),
               ),
             ],
+          ),
+          const SizedBox(height: 14),
+          _DashboardTile(
+            icon: Icons.receipt_long,
+            title: 'TD Commission Bill',
+            subtitle: 'Monthly BPM Incentive Claim & PDF',
+            accentColor: Colors.teal.shade700,
+            onTap: () => _openTdCommissionBill(context),
           ),
           const SizedBox(height: 14),
           _DashboardTile(

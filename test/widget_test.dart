@@ -52,7 +52,11 @@ void main() {
     expect(find.text('Developed & Hosted by Sujit Kumar Mishra'), findsOneWidget);
     expect(find.text('BPM, Ghodapalan BO, KabiSuryanagar SO'), findsOneWidget);
 
-    await tester.scrollUntilVisible(find.text('5-Yr RD'), -200);
+    await tester.scrollUntilVisible(
+      find.text('100% OFFLINE • INDIA POST GDS BPM'),
+      -300,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('5-Yr RD'));
     await tester.pumpAndSettle();
 
@@ -111,8 +115,51 @@ void main() {
           .first,
     );
     expect(find.text('About This App'), findsOneWidget);
-    expect(find.text('v1.0.3'), findsOneWidget);
+    expect(find.text('v1.1.0'), findsOneWidget);
     expect(find.text('Developed & Hosted by Sujit Kumar Mishra'), findsOneWidget);
     expect(find.text('BPM, Ghodapalan BO, KabiSuryanagar SO'), findsOneWidget);
+  });
+
+  testWidgets('TD Commission Bill opens from dashboard, adds entry, and updates live total', (tester) async {
+    final raw = File('assets/data/rates.json').readAsStringSync();
+    SharedPreferences.setMockInitialValues({'bpm_rates_json_v1': raw});
+    final prefs = await SharedPreferences.getInstance();
+    final service = RateSyncService(prefs: prefs);
+    final rates = RatesConfig.parseAndValidate(raw);
+
+    await tester.pumpWidget(
+      BpmOfflineCompanionApp(
+        rateSyncService: service,
+        initialRates: rates,
+        enableAutoSyncOnStartup: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('TD Commission Bill'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add TD Account'), findsOneWidget);
+
+    await tester.tap(find.text('Add TD Account'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Account No.'), '1234567890');
+    await tester.enterText(find.widgetWithText(TextFormField, 'PR No.'), 'PR-42');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Name of Depositor'), 'Sita Devi');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Deposit Amount (₹)'), '50000');
+    await tester.pumpAndSettle();
+
+    // Default term is 1 Year (0.5%) -> Rs 250.00
+    expect(find.text('₹250.00'), findsOneWidget);
+
+    await tester.tap(find.text('Save Entry'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sita Devi'), findsOneWidget);
+    expect(find.text('₹250.00'), findsWidgets);
+    expect(find.text('Rupees (in words): Two Hundred Fifty Only'), findsOneWidget);
   });
 }

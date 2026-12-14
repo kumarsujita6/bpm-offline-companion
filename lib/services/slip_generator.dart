@@ -15,7 +15,7 @@ class SlipGenerator {
   static Future<pw.ThemeData>? _cachedThemeFuture;
 
   /// Loads bundled TTF fonts from assets so PDF export works 100% offline.
-  static Future<pw.ThemeData> _loadOfflinePdfTheme() {
+  static Future<pw.ThemeData> loadOfflinePdfTheme() {
     return _cachedThemeFuture ??= () async {
       final latinReg = pw.Font.ttf(
         await rootBundle.load('assets/fonts/NotoSans-Regular.ttf'),
@@ -98,7 +98,7 @@ class SlipGenerator {
     required bool isOdia,
     required String quarterLabel,
   }) async {
-    final theme = await _loadOfflinePdfTheme();
+    final theme = await loadOfflinePdfTheme();
     final pdf = pw.Document(theme: theme);
 
     final primaryRed = PdfColor.fromHex('#B71C1C');

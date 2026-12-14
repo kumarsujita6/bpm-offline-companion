@@ -29,6 +29,8 @@ class RateSyncService {
   final AssetBundle _bundle;
   final http.Client _httpClient;
 
+  SharedPreferences get prefs => _prefs;
+
   /// Ensures local storage has a valid rates payload on first launch.
   Future<RatesConfig> initialize() async {
     final existing = _prefs.getString(_ratesJsonKey);

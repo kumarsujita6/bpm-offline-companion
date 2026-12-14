@@ -4,8 +4,11 @@ import 'dart:io';
 import 'package:bpmhelper/calculators/pli_rpli_calculator.dart';
 import 'package:bpmhelper/calculators/small_savings_calculator.dart';
 import 'package:bpmhelper/models/rates_config.dart';
+import 'package:bpmhelper/models/td_commission_bill.dart';
 import 'package:bpmhelper/services/rate_sync_service.dart';
 import 'package:bpmhelper/services/slip_generator.dart';
+import 'package:bpmhelper/services/td_bill_pdf_service.dart';
+import 'package:bpmhelper/services/td_commission_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -328,6 +331,92 @@ void main() {
       expect(pdfEn.length, greaterThan(1000));
       expect(pdfOr.length, greaterThan(1000));
       expect(String.fromCharCodes(pdfOr.take(5)), '%PDF-');
+    });
+  });
+
+  group('TD Commission Bill Engine, Words Converter & A4 PDF', () {
+    test('calculates TD incentive rates (0.5% / 1.0% / 1.0% / 2.0%) accurately', () {
+      final d = DateTime(2026, 12, 14);
+      final e1 = TdCommissionEntry(
+        id: '1',
+        accountNo: '10001',
+        prNo: 'PR01',
+        date: d,
+        depositorName: 'Ramesh',
+        depositAmount: 10000,
+        term: TdTermOption.oneYear,
+      );
+      final e2 = e1.copyWith(id: '2', depositAmount: 25000, term: TdTermOption.twoYear);
+      final e3 = e1.copyWith(id: '3', depositAmount: 15000, term: TdTermOption.threeYear);
+      final e5 = e1.copyWith(id: '4', depositAmount: 50000, term: TdTermOption.fiveYear);
+
+      expect(e1.ratePercent, 0.5);
+      expect(e1.incentiveAmount, 50.0);
+      expect(e2.ratePercent, 1.0);
+      expect(e2.incentiveAmount, 250.0);
+      expect(e3.ratePercent, 1.0);
+      expect(e3.incentiveAmount, 150.0);
+      expect(e5.ratePercent, 2.0);
+      expect(e5.incentiveAmount, 1000.0);
+
+      final odd = e1.copyWith(depositAmount: 12345, term: TdTermOption.oneYear);
+      expect(odd.incentiveAmount, 61.73);
+    });
+
+    test('converts Indian Rupees amounts to words cleanly (Crore / Lakh / Thousand / Hundred / Paise)', () {
+      expect(indianRupeesToWords(0), 'Zero');
+      expect(indianRupeesToWords(500), 'Five Hundred');
+      expect(indianRupeesToWords(1250), 'One Thousand Two Hundred Fifty');
+      expect(indianRupeesToWords(125450), 'One Lakh Twenty Five Thousand Four Hundred Fifty');
+      expect(indianRupeesToWords(10203040), 'One Crore Two Lakh Three Thousand Forty');
+      expect(indianRupeesToWords(1234.50), 'One Thousand Two Hundred Thirty Four and Fifty Paise');
+      expect(indianRupeesToWords(99.999), 'One Hundred');
+    });
+
+    test('persists office profile and monthly drafts cleanly and builds multi-page official A4 PDF', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final service = TdCommissionService(prefs: prefs);
+
+      const profile = OfficeProfile(
+        boName: 'Ghodapalan',
+        soName: 'KabiSuryanagar S.O.',
+        hoName: 'Berhampur',
+      );
+      await service.saveOfficeProfile(profile);
+      final loaded = service.loadOfficeProfile();
+      expect(loaded.formattedBo, 'Ghodapalan B.O.');
+      expect(loaded.formattedSo, 'KabiSuryanagar S.O.');
+      expect(loaded.formattedHo, 'Berhampur H.O.');
+
+      final decEntries = List.generate(
+        30,
+        (i) => TdCommissionEntry(
+          id: 'id_$i',
+          accountNo: '45000${100 + i}',
+          prNo: 'PR-${i + 1}',
+          date: DateTime(2026, 12, 1 + (i % 28)),
+          depositorName: 'Depositor ${i + 1}',
+          depositAmount: 10000.0 + (i * 500),
+          term: TdTermOption.fiveYear,
+        ),
+      );
+      for (final e in decEntries) {
+        await service.addEntry('December 2026', e);
+      }
+      expect(service.loadEntriesForMonth('December 2026').length, 30);
+      expect(service.loadEntriesForMonth('January 2027'), isEmpty);
+
+      expect(TdBillPdfService.buildFileName('December 2026'), 'TD_Incentive_Bill_December_2026.pdf');
+
+      final pdfBytes = await TdBillPdfService.buildPdfBytes(
+        office: loaded,
+        monthYear: 'December 2026',
+        billDate: DateTime(2026, 12, 31),
+        entries: decEntries,
+      );
+      expect(pdfBytes.length, greaterThan(2000));
+      expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
     });
   });
 }

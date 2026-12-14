@@ -22,9 +22,13 @@
   - Edit rates offline when new circulars arrive
   - Sync from a configurable GitHub Raw `rates.json` URL with schema validation
   - Reset to bundled defaults at any time
+- **TD Commission Bill (Monthly BPM Claim & A4 PDF)**:
+  - Persistent BO / SO / HO profile auto-fill and offline Month-Year drafts
+  - Auto-calculated TD incentive rates (1-Yr 0.5%, 2-Yr 1.0%, 3-Yr 1.0%, 5-Yr 2.0%) with Indian Rupees-in-words
+  - Official A4 portrait PDF export (`TD_Incentive_Bill_<Month>_<Year>.pdf`) with certifications, SPM/BPM signature blocks, and circular B.O. Date Stamp placeholder
 
 ## Automated APK Releases
-Pushing any `v*` tag (e.g., `v1.0.3`) or triggering **Actions → Build and Release Android APK** builds and attaches `BPM-Offline-Companion-<version>.apk` via `.github/workflows/release-apk.yml`.
+Pushing any `v*` tag (e.g., `v1.1.0`) or triggering **Actions → Build and Release Android APK** builds and attaches `BPM-Offline-Companion-<version>.apk` via `.github/workflows/release-apk.yml`.
 
 ---
 
