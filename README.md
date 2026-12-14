@@ -24,4 +24,9 @@
   - Reset to bundled defaults at any time
 
 ## Automated APK Releases
-Pushing any `v*` tag (e.g., `v1.0.0`) or triggering **Actions → Build and Release Android APK** builds and attaches `app-release.apk` via `.github/workflows/release-apk.yml`.
+Pushing any `v*` tag (e.g., `v1.0.3`) or triggering **Actions → Build and Release Android APK** builds and attaches `BPM-Offline-Companion-<version>.apk` via `.github/workflows/release-apk.yml`.
+
+---
+
+**Developed & Hosted by Sujit Kumar Mishra**  
+*BPM, Ghodapalan BO, KabiSuryanagar SO*

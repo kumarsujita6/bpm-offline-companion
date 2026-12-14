@@ -311,7 +311,9 @@ void main() {
         quarterLabel: config.quarterLabel,
       );
       expect(textEn, contains('₹71,366'));
+      expect(textEn, contains('Prepared via BPM Offline Companion | Ghodapalan BO, KabiSuryanagar SO'));
       expect(textOr, contains('୫-ବର୍ଷୀୟ ରେକରିଂ ଡିପୋଜିଟ୍'));
+      expect(textOr, contains('Prepared via BPM Offline Companion | Ghodapalan BO, KabiSuryanagar SO'));
 
       final pdfEn = await SlipGenerator.buildPdfBytes(
         summary,

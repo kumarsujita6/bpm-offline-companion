@@ -70,5 +70,6 @@ jobs:
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag_name }}
           name: BPM Offline Companion ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag_name }}
+          body: "Developed & Hosted by Sujit Kumar Mishra (BPM, Ghodapalan BO, KabiSuryanagar SO)"
           files: BPM-Offline-Companion-${{ env.APK_VERSION }}.apk
           generate_release_notes: true

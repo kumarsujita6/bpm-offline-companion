@@ -7,6 +7,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../constants/app_info.dart';
 import '../models/calculation_result.dart';
 
 /// Generates offline text slips and PDF customer quotes in English or Odia.
@@ -87,6 +88,7 @@ class SlipGenerator {
     }
     buf.writeln('Rates: $quarterLabel');
     buf.writeln('Generated: ${DateFormat('dd-MMM-yyyy HH:mm').format(DateTime.now())}');
+    buf.writeln(AppInfo.slipFooter);
     return buf.toString().trim();
   }
 
@@ -280,6 +282,15 @@ class SlipGenerator {
           pw.Text(
             'Rate Reference: $quarterLabel | Generated: ${DateFormat('dd-MMM-yyyy HH:mm').format(DateTime.now())} | Indicative estimate for GDS BPM counter guidance.',
             style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
+          ),
+          pw.SizedBox(height: 4),
+          pw.Text(
+            AppInfo.slipFooter,
+            style: pw.TextStyle(
+              fontSize: 8,
+              fontWeight: pw.FontWeight.bold,
+              color: PdfColors.grey800,
+            ),
           ),
         ],
       ),

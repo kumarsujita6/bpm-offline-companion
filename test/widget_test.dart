@@ -6,6 +6,7 @@ import 'package:bpmhelper/models/rates_config.dart';
 import 'package:bpmhelper/services/rate_sync_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeHttpClient extends http.BaseClient {
@@ -44,6 +45,14 @@ void main() {
     expect(find.text('Small Savings Calculators'), findsOneWidget);
     expect(find.text('PLI & RPLI Insurance Calculator'), findsOneWidget);
 
+    await tester.scrollUntilVisible(
+      find.text('Developed & Hosted by Sujit Kumar Mishra'),
+      200,
+    );
+    expect(find.text('Developed & Hosted by Sujit Kumar Mishra'), findsOneWidget);
+    expect(find.text('BPM, Ghodapalan BO, KabiSuryanagar SO'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('5-Yr RD'), -200);
     await tester.tap(find.text('5-Yr RD'));
     await tester.pumpAndSettle();
 
@@ -90,5 +99,20 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Custom GitHub Raw rates.json URL'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('About This App'),
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView).last,
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(find.text('About This App'), findsOneWidget);
+    expect(find.text('v1.0.3'), findsOneWidget);
+    expect(find.text('Developed & Hosted by Sujit Kumar Mishra'), findsOneWidget);
+    expect(find.text('BPM, Ghodapalan BO, KabiSuryanagar SO'), findsOneWidget);
   });
 }
