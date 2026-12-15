@@ -34,7 +34,8 @@
     public static ** valueOf(java.lang.String);
 }
 
-# printing & share_plus plugins
+# printing, share_plus & wakelock_plus plugins
 -keep class net.nfet.flutter.printing.** { *; }
 -keep class android.print.PdfConvert { *; }
 -keep class dev.fluttercommunity.plus.share.** { *; }
+-keep class dev.fluttercommunity.plus.wakelock.** { *; }

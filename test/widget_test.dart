@@ -47,6 +47,10 @@ void main() {
     expect(find.text('Small Savings Calculators'), findsOneWidget);
     expect(find.text('PLI & RPLI Insurance Calculator'), findsOneWidget);
 
+    await tester.scrollUntilVisible(find.text('Barcode Relay'), 200);
+    expect(find.text('Barcode Relay'), findsOneWidget);
+    expect(find.text('Batch Scan & Show Clear Barcodes for Office Device'), findsOneWidget);
+
     await tester.scrollUntilVisible(
       find.text('Developed & Hosted by Sujit Kumar Mishra'),
       200,
@@ -117,7 +121,7 @@ void main() {
           .first,
     );
     expect(find.text('About This App'), findsOneWidget);
-    expect(find.text('v1.2.2'), findsOneWidget);
+    expect(find.text('v1.3.0'), findsOneWidget);
     expect(find.text('Developed & Hosted by Sujit Kumar Mishra'), findsOneWidget);
     expect(find.text('BPM, Ghodapalan BO, KabiSuryanagar SO'), findsOneWidget);
   });

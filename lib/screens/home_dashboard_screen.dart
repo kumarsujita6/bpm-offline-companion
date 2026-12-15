@@ -3,9 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/app_info.dart';
 import '../models/rates_config.dart';
 import '../services/article_tracking_service.dart';
+import '../services/barcode_relay_service.dart';
 import '../services/rate_sync_service.dart';
 import '../services/td_commission_service.dart';
 import 'article_tracker_screen.dart';
+import 'barcode_relay_screen.dart';
 import 'pli_rpli_screen.dart';
 import 'rate_manager_screen.dart';
 import 'small_savings_screen.dart';
@@ -76,6 +78,16 @@ class HomeDashboardScreen extends StatelessWidget {
       MaterialPageRoute<void>(
         builder: (_) => ArticleTrackerScreen(
           trackingService: ArticleTrackingService(prefs: rateSyncService.prefs),
+        ),
+      ),
+    );
+  }
+
+  void _openBarcodeRelay(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BarcodeRelayScreen(
+          relayService: BarcodeRelayService(prefs: rateSyncService.prefs),
         ),
       ),
     );
@@ -203,6 +215,14 @@ class HomeDashboardScreen extends StatelessWidget {
             subtitle: 'Scan Barcode & Track Speed/Regd Post',
             accentColor: Colors.indigo.shade700,
             onTap: () => _openArticleTracker(context),
+          ),
+          const SizedBox(height: 14),
+          _DashboardTile(
+            icon: Icons.qr_code_2,
+            title: 'Barcode Relay',
+            subtitle: 'Batch Scan & Show Clear Barcodes for Office Device',
+            accentColor: Colors.deepOrange.shade700,
+            onTap: () => _openBarcodeRelay(context),
           ),
           const SizedBox(height: 14),
           _DashboardTile(
