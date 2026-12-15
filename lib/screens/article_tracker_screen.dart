@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -58,6 +60,9 @@ class _ArticleTrackerScreenState extends State<ArticleTrackerScreen> {
   );
   String? _portalError;
   String? _loadWarning;
+  String? _serverUnavailableMessage;
+  Timer? _portalLoadTimeout;
+  DateTime? _lastHttpServerErrorAt;
 
   ArticleTrackingResult? _activeResult;
   bool _showingFromCache = false;
@@ -90,8 +95,10 @@ class _ArticleTrackerScreenState extends State<ArticleTrackerScreen> {
     }
 
     _webViewSupported = true;
+    _startPortalLoadTimeout();
     final controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setUserAgent(IndiaPostTrackerBridge.androidChromeUserAgent)
       ..addJavaScriptChannel(
         IndiaPostTrackerBridge.jsChannelName,
         onMessageReceived: (message) => _handleBridgeMessage(message.message),
@@ -100,14 +107,44 @@ class _ArticleTrackerScreenState extends State<ArticleTrackerScreen> {
         NavigationDelegate(
           onPageStarted: (_) {
             if (!mounted) return;
+            final isRecentHttpError = _lastHttpServerErrorAt != null &&
+                DateTime.now().difference(_lastHttpServerErrorAt!) < const Duration(seconds: 2);
+            if (!isRecentHttpError) {
+              _startPortalLoadTimeout();
+            }
             setState(() {
-              _isPageLoading = true;
+              _isPageLoading = !isRecentHttpError;
               _loadWarning = null;
+              if (!isRecentHttpError) {
+                _serverUnavailableMessage = null;
+              }
             });
           },
           onPageFinished: (_) async {
             if (!mounted) return;
+            if (_serverUnavailableMessage != null) {
+              setState(() {
+                _isPageLoading = false;
+                _isSubmitting = false;
+              });
+              return;
+            }
             setState(() => _isPageLoading = false);
+
+            try {
+              final rawBody = await _webController?.runJavaScriptReturningResult(
+                IndiaPostTrackerBridge.readPageTextScript,
+              );
+              if (!mounted) return;
+              if (rawBody != null &&
+                  IndiaPostTrackerBridge.containsServerUnavailableError(rawBody.toString())) {
+                _markServerUnavailable();
+                return;
+              }
+            } catch (_) {
+              // Fall back to bridge extraction if body text inspection is unavailable.
+            }
+
             await _webController?.runJavaScript(IndiaPostTrackerBridge.extractCaptchaScript);
             if (_isSubmitting) {
               await _webController?.runJavaScript(
@@ -115,13 +152,38 @@ class _ArticleTrackerScreenState extends State<ArticleTrackerScreen> {
               );
             }
           },
+          onHttpError: (error) {
+            if (!mounted) return;
+            final path = error.request?.uri.path.toLowerCase() ?? '';
+            if (path.endsWith('/favicon.ico')) return;
+            if (IndiaPostTrackerBridge.isServerErrorStatusCode(error.response?.statusCode)) {
+              _lastHttpServerErrorAt = DateTime.now();
+              _markServerUnavailable();
+            }
+          },
           onWebResourceError: (error) {
             if (!mounted || error.isForMainFrame != true) return;
+            _portalLoadTimeout?.cancel();
+            final isServerDownOrTimeout = error.errorType == WebResourceErrorType.timeout ||
+                error.errorType == WebResourceErrorType.connect ||
+                IndiaPostTrackerBridge.containsServerUnavailableError(error.description);
+            if (isServerDownOrTimeout) {
+              _markServerUnavailable();
+              return;
+            }
             setState(() {
               _isPageLoading = false;
               _isSubmitting = false;
+              _serverUnavailableMessage = null;
               _loadWarning =
                   'Could not reach India Post portal (${error.description}). You can still view offline saved articles below or retry.';
+              if (!_captchaPrompt.isReady) {
+                _captchaPrompt = const CaptchaPrompt(
+                  mode: 'none',
+                  promptText: 'India Post portal unreachable offline. Tap Retry when connected.',
+                  isReady: false,
+                );
+              }
             });
           },
         ),
@@ -131,8 +193,32 @@ class _ArticleTrackerScreenState extends State<ArticleTrackerScreen> {
     _webController = controller;
   }
 
+  void _startPortalLoadTimeout() {
+    _portalLoadTimeout?.cancel();
+    _portalLoadTimeout = Timer(const Duration(seconds: 15), () {
+      if (!mounted) return;
+      if (!_captchaPrompt.isReady || _isPageLoading || _captchaPrompt.mode == 'none') {
+        _markServerUnavailable();
+      }
+    });
+  }
+
+  void _markServerUnavailable([String? message]) {
+    _portalLoadTimeout?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _isPageLoading = false;
+      _isSubmitting = false;
+      _loadWarning = null;
+      _serverUnavailableMessage = (message != null && message.trim().isNotEmpty)
+          ? message.trim()
+          : IndiaPostTrackerBridge.serverUnavailableMessage;
+    });
+  }
+
   @override
   void dispose() {
+    _portalLoadTimeout?.cancel();
     _consignmentCtrl.dispose();
     _noteCtrl.dispose();
     _captchaCtrl.dispose();
@@ -149,17 +235,32 @@ class _ArticleTrackerScreenState extends State<ArticleTrackerScreen> {
 
     switch (parsed) {
       case BridgeCaptchaMessage(:final prompt):
+        if (_serverUnavailableMessage != null && (!prompt.isReady || prompt.mode == 'none')) {
+          return;
+        }
+        if (prompt.isReady && prompt.mode != 'none') {
+          _portalLoadTimeout?.cancel();
+          _lastHttpServerErrorAt = null;
+        }
         setState(() {
+          if (prompt.isReady && prompt.mode != 'none') {
+            _serverUnavailableMessage = null;
+            _loadWarning = null;
+          }
           _captchaPrompt = prompt;
         });
 
       case BridgeResultMessage(:final result):
+        _portalLoadTimeout?.cancel();
+        _lastHttpServerErrorAt = null;
         await widget.trackingService.saveResult(result);
         if (!mounted) return;
         final saved = widget.trackingService.getCachedResult(result.consignmentNumber) ?? result;
         setState(() {
           _isSubmitting = false;
           _portalError = null;
+          _loadWarning = null;
+          _serverUnavailableMessage = null;
           _activeResult = saved;
           _showingFromCache = false;
           _history = widget.trackingService.loadHistory();
@@ -177,8 +278,10 @@ class _ArticleTrackerScreenState extends State<ArticleTrackerScreen> {
           await _refreshCaptcha();
         }
 
-      case BridgeStatusMessage(:final message):
-        if (message.isNotEmpty) {
+      case BridgeStatusMessage(:final state, :final message):
+        if (state == 'server_unavailable') {
+          _markServerUnavailable(message);
+        } else if (message.isNotEmpty) {
           setState(() => _loadWarning = message);
         }
     }
@@ -186,17 +289,29 @@ class _ArticleTrackerScreenState extends State<ArticleTrackerScreen> {
 
   Future<void> _reloadPortal() async {
     if (_webController == null) return;
+    _lastHttpServerErrorAt = null;
+    _startPortalLoadTimeout();
     setState(() {
       _portalError = null;
       _loadWarning = null;
+      _serverUnavailableMessage = null;
       _isPageLoading = true;
       _isSubmitting = false;
+      _captchaPrompt = const CaptchaPrompt(
+        mode: 'none',
+        promptText: 'Loading India Post tracking session...',
+        isReady: false,
+      );
     });
     await _webController!.loadRequest(Uri.parse(IndiaPostTrackerBridge.officialTrackingUrl));
   }
 
   Future<void> _refreshCaptcha() async {
     if (_webController == null) return;
+    if (_serverUnavailableMessage != null || !_captchaPrompt.isReady) {
+      await _reloadPortal();
+      return;
+    }
     setState(() {
       _captchaCtrl.clear();
     });
@@ -236,6 +351,11 @@ class _ArticleTrackerScreenState extends State<ArticleTrackerScreen> {
 
     final consignmentNo = ConsignmentValidator.normalize(_consignmentCtrl.text);
     _consignmentCtrl.text = consignmentNo;
+
+    if (_serverUnavailableMessage != null) {
+      setState(() => _portalError = _serverUnavailableMessage);
+      return;
+    }
 
     final captchaVal = _captchaCtrl.text.trim();
     if (captchaVal.isEmpty) {
@@ -549,7 +669,16 @@ class _ArticleTrackerScreenState extends State<ArticleTrackerScreen> {
             ],
           ),
           const SizedBox(height: 8),
-          if (captchaBytes != null)
+          if (_serverUnavailableMessage != null)
+            _AlertBanner(
+              icon: Icons.cloud_off_outlined,
+              message: _serverUnavailableMessage!,
+              backgroundColor: cs.errorContainer,
+              foregroundColor: cs.onErrorContainer,
+              actionLabel: _webViewSupported ? 'Retry' : null,
+              onAction: _webViewSupported ? _reloadPortal : null,
+            )
+          else if (captchaBytes != null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
@@ -588,6 +717,7 @@ class _ArticleTrackerScreenState extends State<ArticleTrackerScreen> {
           const SizedBox(height: 10),
           TextField(
             controller: _captchaCtrl,
+            enabled: _serverUnavailableMessage == null,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) {
               if (!_isSubmitting) _handleTrackArticle();

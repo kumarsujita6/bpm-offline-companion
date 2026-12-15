@@ -7,9 +7,34 @@ class IndiaPostTrackerBridge {
   IndiaPostTrackerBridge._();
 
   static const String officialTrackingUrl =
-      'https://www.indiapost.gov.in/_layouts/15/dop.portal.tracking/trackconsignment.aspx';
+      'https://www.indiapost.gov.in/_layouts/15/DOP.Portal.Tracking/TrackConsignment.aspx';
+
+  static const String androidChromeUserAgent =
+      'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+
+  static const String serverUnavailableMessage =
+      'India Post server is temporarily unavailable. Please tap Retry in a few minutes.';
 
   static const String jsChannelName = 'TrackingBridge';
+
+  static bool isServerErrorStatusCode(int? statusCode) =>
+      statusCode != null && statusCode >= 500;
+
+  static bool containsServerUnavailableError(String text) {
+    final normalized = text.toLowerCase();
+    return normalized.contains('502 - bad gateway') ||
+        normalized.contains('502 bad gateway') ||
+        normalized.contains('service unavailable');
+  }
+
+  /// Reads the document title and body text to detect gateway/service errors.
+  static const String readPageTextScript = r'''
+(function() {
+  var title = document.title || '';
+  var body = document.body ? (document.body.innerText || document.body.textContent || '') : '';
+  return (title + '\n' + body).slice(0, 4000);
+})();
+''';
 
   /// Base DOM helper definitions + CAPTCHA prompt extraction.
   static const String extractCaptchaScript = r'''
@@ -325,8 +350,25 @@ class IndiaPostTrackerBridge {
       };
     };
 
+    window.__bpmCheckServerUnavailable = function() {
+      var title = document.title || '';
+      var body = document.body ? (document.body.innerText || document.body.textContent || '') : '';
+      var text = (title + '\n' + body).toLowerCase();
+      return text.indexOf('502 - bad gateway') !== -1 ||
+             text.indexOf('502 bad gateway') !== -1 ||
+             text.indexOf('service unavailable') !== -1;
+    };
+
     window.__bpmExtractCaptcha = function(attempt) {
       attempt = attempt || 0;
+      if (window.__bpmCheckServerUnavailable()) {
+        window.__bpmPost({
+          type: 'status',
+          state: 'server_unavailable',
+          message: 'India Post server is temporarily unavailable. Please tap Retry in a few minutes.'
+        });
+        return;
+      }
       var promptText = window.__bpmFindCaptchaTextPrompt();
       var img = window.__bpmFindCaptchaImage();
       var hasCaptchaInput = !!window.__bpmFindCaptchaInput();
@@ -438,6 +480,14 @@ class IndiaPostTrackerBridge {
   /// (useful after an ASP.NET full postback triggers WebView `onPageFinished`).
   static const String inspectPostSubmitDomScript = r'''
 (function() {
+  if (typeof window.__bpmCheckServerUnavailable === 'function' && window.__bpmCheckServerUnavailable()) {
+    window.__bpmPost({
+      type: 'status',
+      state: 'server_unavailable',
+      message: 'India Post server is temporarily unavailable. Please tap Retry in a few minutes.'
+    });
+    return;
+  }
   if (typeof window.__bpmFindErrorMessage === 'function') {
     var err = window.__bpmFindErrorMessage();
     if (err) {
@@ -517,6 +567,14 @@ class IndiaPostTrackerBridge {
 
   function checkDomOutcome(fromEndRequest) {
     if (window.__bpmSubmitToken !== activeToken) return true;
+    if (typeof window.__bpmCheckServerUnavailable === 'function' && window.__bpmCheckServerUnavailable()) {
+      window.__bpmPost({
+        type: 'status',
+        state: 'server_unavailable',
+        message: 'India Post server is temporarily unavailable. Please tap Retry in a few minutes.'
+      });
+      return true;
+    }
     var err = window.__bpmFindErrorMessage();
     if (err && (err !== preErr || ticks >= 2 || fromEndRequest)) {
       window.__bpmPost({
