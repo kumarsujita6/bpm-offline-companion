@@ -1,15 +1,12 @@
-import 'dart:async';
-
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:webview_flutter/webview_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/article_tracking.dart';
 import '../services/article_tracking_service.dart';
-import '../services/india_post_tracker_bridge.dart';
 
 /// Auto-uppercases consignment input while stripping whitespace safely.
 class _UpperCaseTrimFormatter extends TextInputFormatter {
@@ -31,11 +28,15 @@ class ArticleTrackerScreen extends StatefulWidget {
   const ArticleTrackerScreen({
     super.key,
     required this.trackingService,
-    this.enableWebView = true,
+    this.urlLauncher,
   });
 
+  static const String officialTrackingUrl =
+      'https://www.indiapost.gov.in/_layouts/15/DOP.Portal.Tracking/TrackConsignment.aspx';
+  static const String fallbackHomeUrl = 'https://www.indiapost.gov.in/';
+
   final ArticleTrackingService trackingService;
-  final bool enableWebView;
+  final Future<bool> Function(Uri uri, LaunchMode mode)? urlLauncher;
 
   @override
   State<ArticleTrackerScreen> createState() => _ArticleTrackerScreenState();
@@ -45,27 +46,8 @@ class _ArticleTrackerScreenState extends State<ArticleTrackerScreen> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _consignmentCtrl;
   late final TextEditingController _noteCtrl;
-  late final TextEditingController _captchaCtrl;
-
-  WebViewController? _webController;
-  bool _webViewSupported = false;
-  bool _isPageLoading = false;
-  bool _isSubmitting = false;
-  bool _showOfficialPage = false;
-
-  CaptchaPrompt _captchaPrompt = const CaptchaPrompt(
-    mode: 'none',
-    promptText: 'Loading India Post tracking session...',
-    isReady: false,
-  );
-  String? _portalError;
-  String? _loadWarning;
-  String? _serverUnavailableMessage;
-  Timer? _portalLoadTimeout;
-  DateTime? _lastHttpServerErrorAt;
 
   ArticleTrackingResult? _activeResult;
-  bool _showingFromCache = false;
   late List<ArticleTrackingResult> _history;
 
   @override
@@ -73,249 +55,25 @@ class _ArticleTrackerScreenState extends State<ArticleTrackerScreen> {
     super.initState();
     _consignmentCtrl = TextEditingController();
     _noteCtrl = TextEditingController();
-    _captchaCtrl = TextEditingController();
     _history = widget.trackingService.loadHistory();
-    if (_history.isNotEmpty) {
+    if (_history.isNotEmpty && _hasCachedDetails(_history.first)) {
       _activeResult = _history.first;
-      _showingFromCache = true;
     }
-
-    _initHiddenWebViewIfSupported();
-  }
-
-  void _initHiddenWebViewIfSupported() {
-    if (!widget.enableWebView || WebViewPlatform.instance == null) {
-      _webViewSupported = false;
-      _captchaPrompt = const CaptchaPrompt(
-        mode: 'none',
-        promptText: 'Portal WebView unavailable in this environment. Saved offline records remain accessible.',
-        isReady: false,
-      );
-      return;
-    }
-
-    _webViewSupported = true;
-    _startPortalLoadTimeout();
-    final controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setUserAgent(IndiaPostTrackerBridge.androidChromeUserAgent)
-      ..addJavaScriptChannel(
-        IndiaPostTrackerBridge.jsChannelName,
-        onMessageReceived: (message) => _handleBridgeMessage(message.message),
-      )
-      ..setNavigationDelegate(
-        NavigationDelegate(
-          onPageStarted: (_) {
-            if (!mounted) return;
-            final isRecentHttpError = _lastHttpServerErrorAt != null &&
-                DateTime.now().difference(_lastHttpServerErrorAt!) < const Duration(seconds: 2);
-            if (!isRecentHttpError) {
-              _startPortalLoadTimeout();
-            }
-            setState(() {
-              _isPageLoading = !isRecentHttpError;
-              _loadWarning = null;
-              if (!isRecentHttpError) {
-                _serverUnavailableMessage = null;
-              }
-            });
-          },
-          onPageFinished: (_) async {
-            if (!mounted) return;
-            if (_serverUnavailableMessage != null) {
-              setState(() {
-                _isPageLoading = false;
-                _isSubmitting = false;
-              });
-              return;
-            }
-            setState(() => _isPageLoading = false);
-
-            try {
-              final rawBody = await _webController?.runJavaScriptReturningResult(
-                IndiaPostTrackerBridge.readPageTextScript,
-              );
-              if (!mounted) return;
-              if (rawBody != null &&
-                  IndiaPostTrackerBridge.containsServerUnavailableError(rawBody.toString())) {
-                _markServerUnavailable();
-                return;
-              }
-            } catch (_) {
-              // Fall back to bridge extraction if body text inspection is unavailable.
-            }
-
-            await _webController?.runJavaScript(IndiaPostTrackerBridge.extractCaptchaScript);
-            if (_isSubmitting) {
-              await _webController?.runJavaScript(
-                IndiaPostTrackerBridge.inspectPostSubmitDomScript,
-              );
-            }
-          },
-          onHttpError: (error) {
-            if (!mounted) return;
-            final path = error.request?.uri.path.toLowerCase() ?? '';
-            if (path.endsWith('/favicon.ico')) return;
-            if (IndiaPostTrackerBridge.isServerErrorStatusCode(error.response?.statusCode)) {
-              _lastHttpServerErrorAt = DateTime.now();
-              _markServerUnavailable();
-            }
-          },
-          onWebResourceError: (error) {
-            if (!mounted || error.isForMainFrame != true) return;
-            _portalLoadTimeout?.cancel();
-            final isServerDownOrTimeout = error.errorType == WebResourceErrorType.timeout ||
-                error.errorType == WebResourceErrorType.connect ||
-                IndiaPostTrackerBridge.containsServerUnavailableError(error.description);
-            if (isServerDownOrTimeout) {
-              _markServerUnavailable();
-              return;
-            }
-            setState(() {
-              _isPageLoading = false;
-              _isSubmitting = false;
-              _serverUnavailableMessage = null;
-              _loadWarning =
-                  'Could not reach India Post portal (${error.description}). You can still view offline saved articles below or retry.';
-              if (!_captchaPrompt.isReady) {
-                _captchaPrompt = const CaptchaPrompt(
-                  mode: 'none',
-                  promptText: 'India Post portal unreachable offline. Tap Retry when connected.',
-                  isReady: false,
-                );
-              }
-            });
-          },
-        ),
-      )
-      ..loadRequest(Uri.parse(IndiaPostTrackerBridge.officialTrackingUrl));
-
-    _webController = controller;
-  }
-
-  void _startPortalLoadTimeout() {
-    _portalLoadTimeout?.cancel();
-    _portalLoadTimeout = Timer(const Duration(seconds: 15), () {
-      if (!mounted) return;
-      if (!_captchaPrompt.isReady || _isPageLoading || _captchaPrompt.mode == 'none') {
-        _markServerUnavailable();
-      }
-    });
-  }
-
-  void _markServerUnavailable([String? message]) {
-    _portalLoadTimeout?.cancel();
-    if (!mounted) return;
-    setState(() {
-      _isPageLoading = false;
-      _isSubmitting = false;
-      _loadWarning = null;
-      _serverUnavailableMessage = (message != null && message.trim().isNotEmpty)
-          ? message.trim()
-          : IndiaPostTrackerBridge.serverUnavailableMessage;
-    });
   }
 
   @override
   void dispose() {
-    _portalLoadTimeout?.cancel();
     _consignmentCtrl.dispose();
     _noteCtrl.dispose();
-    _captchaCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _handleBridgeMessage(String rawJson) async {
-    final parsed = TrackingJsonParser.parseBridgePayload(
-      rawJson,
-      fallbackConsignment: _consignmentCtrl.text,
-      customerNote: _noteCtrl.text,
-    );
-    if (parsed == null || !mounted) return;
-
-    switch (parsed) {
-      case BridgeCaptchaMessage(:final prompt):
-        if (_serverUnavailableMessage != null && (!prompt.isReady || prompt.mode == 'none')) {
-          return;
-        }
-        if (prompt.isReady && prompt.mode != 'none') {
-          _portalLoadTimeout?.cancel();
-          _lastHttpServerErrorAt = null;
-        }
-        setState(() {
-          if (prompt.isReady && prompt.mode != 'none') {
-            _serverUnavailableMessage = null;
-            _loadWarning = null;
-          }
-          _captchaPrompt = prompt;
-        });
-
-      case BridgeResultMessage(:final result):
-        _portalLoadTimeout?.cancel();
-        _lastHttpServerErrorAt = null;
-        await widget.trackingService.saveResult(result);
-        if (!mounted) return;
-        final saved = widget.trackingService.getCachedResult(result.consignmentNumber) ?? result;
-        setState(() {
-          _isSubmitting = false;
-          _portalError = null;
-          _loadWarning = null;
-          _serverUnavailableMessage = null;
-          _activeResult = saved;
-          _showingFromCache = false;
-          _history = widget.trackingService.loadHistory();
-          _captchaCtrl.clear();
-        });
-        await _webController?.runJavaScript(IndiaPostTrackerBridge.extractCaptchaScript);
-
-      case BridgeErrorMessage(:final message, :final shouldRefreshCaptcha):
-        setState(() {
-          _isSubmitting = false;
-          _portalError = message;
-        });
-        if (shouldRefreshCaptcha) {
-          _captchaCtrl.clear();
-          await _refreshCaptcha();
-        }
-
-      case BridgeStatusMessage(:final state, :final message):
-        if (state == 'server_unavailable') {
-          _markServerUnavailable(message);
-        } else if (message.isNotEmpty) {
-          setState(() => _loadWarning = message);
-        }
-    }
-  }
-
-  Future<void> _reloadPortal() async {
-    if (_webController == null) return;
-    _lastHttpServerErrorAt = null;
-    _startPortalLoadTimeout();
-    setState(() {
-      _portalError = null;
-      _loadWarning = null;
-      _serverUnavailableMessage = null;
-      _isPageLoading = true;
-      _isSubmitting = false;
-      _captchaPrompt = const CaptchaPrompt(
-        mode: 'none',
-        promptText: 'Loading India Post tracking session...',
-        isReady: false,
-      );
-    });
-    await _webController!.loadRequest(Uri.parse(IndiaPostTrackerBridge.officialTrackingUrl));
-  }
-
-  Future<void> _refreshCaptcha() async {
-    if (_webController == null) return;
-    if (_serverUnavailableMessage != null || !_captchaPrompt.isReady) {
-      await _reloadPortal();
-      return;
-    }
-    setState(() {
-      _captchaCtrl.clear();
-    });
-    await _webController!.runJavaScript(IndiaPostTrackerBridge.refreshCaptchaScript);
+  bool _hasCachedDetails(ArticleTrackingResult result) {
+    final s = result.summary;
+    return result.events.isNotEmpty ||
+        s.bookedAt.isNotEmpty ||
+        s.deliveryLocation.isNotEmpty ||
+        s.currentStatus.isNotEmpty;
   }
 
   Future<void> _openScanner() async {
@@ -327,67 +85,134 @@ class _ArticleTrackerScreenState extends State<ArticleTrackerScreen> {
     if (scanned == null || scanned.trim().isEmpty || !mounted) return;
 
     final normalized = ConsignmentValidator.normalize(scanned);
+    final cached = widget.trackingService.getCachedResult(normalized);
     setState(() {
       _consignmentCtrl.text = normalized;
       _consignmentCtrl.selection = TextSelection.collapsed(offset: normalized.length);
-      _portalError = null;
-    });
-
-    final cached = widget.trackingService.getCachedResult(normalized);
-    if (cached != null) {
-      setState(() {
-        _activeResult = cached;
-        _showingFromCache = true;
+      if (cached != null) {
         if (_noteCtrl.text.trim().isEmpty && cached.customerNote.isNotEmpty) {
           _noteCtrl.text = cached.customerNote;
         }
-      });
-    }
+        if (_hasCachedDetails(cached)) {
+          _activeResult = cached;
+        }
+      }
+    });
   }
 
-  Future<void> _handleTrackArticle() async {
+  Future<void> _handleFormTrackOnIndiaPost() async {
     FocusScope.of(context).unfocus();
     if (!_formKey.currentState!.validate()) return;
 
     final consignmentNo = ConsignmentValidator.normalize(_consignmentCtrl.text);
-    _consignmentCtrl.text = consignmentNo;
+    await _trackOnIndiaPost(
+      consignmentNumber: consignmentNo,
+      customerNote: _noteCtrl.text,
+    );
+  }
 
-    if (_serverUnavailableMessage != null) {
-      setState(() => _portalError = _serverUnavailableMessage);
-      return;
-    }
+  Future<void> _handleSaveOffline() async {
+    FocusScope.of(context).unfocus();
+    if (!_formKey.currentState!.validate()) return;
 
-    final captchaVal = _captchaCtrl.text.trim();
-    if (captchaVal.isEmpty) {
-      setState(() => _portalError = 'Enter the CAPTCHA shown above before tracking.');
-      return;
-    }
-
-    if (_webController == null) {
-      setState(() => _portalError = 'Live tracking portal is not active.');
-      return;
-    }
-
+    final consignmentNo = ConsignmentValidator.normalize(_consignmentCtrl.text);
+    final saved = await widget.trackingService.saveOfflineEntry(
+      consignmentNumber: consignmentNo,
+      customerNote: _noteCtrl.text,
+    );
+    if (!mounted) return;
     setState(() {
-      _portalError = null;
-      _loadWarning = null;
-      _isSubmitting = true;
+      _consignmentCtrl.text = consignmentNo;
+      _consignmentCtrl.selection = TextSelection.collapsed(offset: consignmentNo.length);
+      _history = widget.trackingService.loadHistory();
+      if (_hasCachedDetails(saved)) {
+        _activeResult = saved;
+      }
     });
 
-    final script = IndiaPostTrackerBridge.buildSubmitScript(
-      consignmentNumber: consignmentNo,
-      captchaValue: captchaVal,
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Saved $consignmentNo offline.'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
+
+  Future<void> _trackOnIndiaPost({
+    required String consignmentNumber,
+    required String customerNote,
+  }) async {
+    final normalized = ConsignmentValidator.normalize(consignmentNumber);
+    final saved = await widget.trackingService.saveOfflineEntry(
+      consignmentNumber: normalized,
+      customerNote: customerNote,
     );
-    await _webController!.runJavaScript(script);
+    if (!mounted) return;
+
+    setState(() {
+      _consignmentCtrl.text = normalized;
+      _consignmentCtrl.selection = TextSelection.collapsed(offset: normalized.length);
+      if (saved.customerNote.isNotEmpty) {
+        _noteCtrl.text = saved.customerNote;
+      }
+      _history = widget.trackingService.loadHistory();
+      _activeResult = _hasCachedDetails(saved) ? saved : null;
+    });
+
+    await Clipboard.setData(ClipboardData(text: normalized));
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('$normalized copied! Paste it on the India Post page.'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 4),
+        ),
+      );
+
+    await _launchIndiaPostUrl(Uri.parse(ArticleTrackerScreen.officialTrackingUrl));
+  }
+
+  Future<void> _launchIndiaPostUrl(Uri uri) async {
+    try {
+      final launcher = widget.urlLauncher ?? ((u, m) => launchUrl(u, mode: m));
+      final launched = await launcher(uri, LaunchMode.inAppBrowserView);
+      if (!launched && mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Could not open browser. Consignment number is copied to clipboard.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Could not open browser. Consignment number is copied to clipboard.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    }
   }
 
   void _loadHistoryItem(ArticleTrackingResult item) {
     setState(() {
       _consignmentCtrl.text = item.consignmentNumber;
+      _consignmentCtrl.selection = TextSelection.collapsed(
+        offset: item.consignmentNumber.length,
+      );
       _noteCtrl.text = item.customerNote;
-      _activeResult = item;
-      _showingFromCache = true;
-      _portalError = null;
+      _activeResult = _hasCachedDetails(item) ? item : null;
     });
   }
 
@@ -419,316 +244,141 @@ class _ArticleTrackerScreenState extends State<ArticleTrackerScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Article Tracker'),
-        actions: [
-          if (_webViewSupported) ...[
-            Tooltip(
-              message: _showOfficialPage ? 'Return to Native View' : 'View Official Page',
-              child: TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: cs.onPrimary,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-                onPressed: () {
-                  setState(() => _showOfficialPage = !_showOfficialPage);
-                },
-                icon: Icon(
-                  _showOfficialPage ? Icons.smartphone : Icons.open_in_browser,
-                  size: 18,
-                ),
-                label: Text(
-                  _showOfficialPage ? 'Native View' : 'View Official Page',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                ),
-              ),
-            ),
-          ],
-        ],
       ),
-      body: Stack(
+      body: ListView(
+        padding: const EdgeInsets.all(16),
         children: [
-          _buildNativeBody(theme, cs),
-          if (_webViewSupported && _webController != null)
-            Positioned(
-              left: 0,
-              top: 0,
-              right: _showOfficialPage ? 0 : null,
-              bottom: _showOfficialPage ? 0 : null,
-              width: _showOfficialPage ? null : 1,
-              height: _showOfficialPage ? null : 1,
-              child: IgnorePointer(
-                ignoring: !_showOfficialPage,
-                child: Opacity(
-                  opacity: _showOfficialPage ? 1.0 : 0.01,
-                  child: Material(
-                    color: cs.surface,
-                    child: Column(
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
                       children: [
-                        if (_showOfficialPage)
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            color: cs.secondaryContainer,
-                            child: Row(
-                              children: [
-                                Icon(Icons.public, size: 18, color: cs.onSecondaryContainer),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Official India Post Portal • Track directly or switch back to Native View',
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: cs.onSecondaryContainer,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: 'Reload Official Page',
-                                  icon: Icon(Icons.refresh, color: cs.onSecondaryContainer),
-                                  onPressed: _reloadPortal,
-                                ),
-                              ],
+                        Icon(Icons.local_shipping_outlined, color: cs.primary),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Speed Post / Regd Article Lookup',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
-                        Expanded(
-                          child: WebViewWidget(controller: _webController!),
                         ),
                       ],
                     ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNativeBody(ThemeData theme, ColorScheme cs) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        if (_loadWarning != null) ...[
-          _AlertBanner(
-            icon: Icons.wifi_off,
-            message: _loadWarning!,
-            backgroundColor: cs.secondaryContainer,
-            foregroundColor: cs.onSecondaryContainer,
-            actionLabel: _webViewSupported ? 'Retry' : null,
-            onAction: _webViewSupported ? _reloadPortal : null,
-          ),
-          const SizedBox(height: 12),
-        ],
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.local_shipping_outlined, color: cs.primary),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Speed Post / Regd Article Lookup',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
+                    const SizedBox(height: 6),
+                    Text(
+                      'Scan or type a consignment number to copy it automatically and open the official India Post portal.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: _consignmentCtrl,
+                      textCapitalization: TextCapitalization.characters,
+                      maxLength: 13,
+                      inputFormatters: [_UpperCaseTrimFormatter()],
+                      decoration: InputDecoration(
+                        labelText: 'Consignment Number',
+                        hintText: 'e.g. EE123456789IN',
+                        border: const OutlineInputBorder(),
+                        counterText: '',
+                        prefixIcon: const Icon(Icons.confirmation_number_outlined),
+                        suffixIcon: _consignmentCtrl.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'Clear Consignment No.',
+                                icon: const Icon(Icons.clear),
+                                onPressed: () {
+                                  setState(() => _consignmentCtrl.clear());
+                                },
+                              ),
+                      ),
+                      onChanged: (_) => setState(() {}),
+                      validator: (val) => ConsignmentValidator.validate(val ?? ''),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _noteCtrl,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(
+                        labelText: 'Customer Name / Note (Optional)',
+                        hintText: 'e.g. Ramesh - Aadhaar / PAN Card',
+                        border: OutlineInputBorder(),
+                        prefixIcon: Icon(Icons.person_outline),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: _openScanner,
+                      icon: const Icon(Icons.qr_code_scanner),
+                      label: const Text('Scan Barcode'),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed: _handleFormTrackOnIndiaPost,
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                      icon: const Icon(Icons.open_in_new),
+                      label: const Text(
+                        'Track on India Post',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: _handleSaveOffline,
+                      icon: const Icon(Icons.bookmark_add_outlined),
+                      label: const Text('Save Offline'),
+                    ),
+                    const SizedBox(height: 6),
+                    Center(
+                      child: TextButton.icon(
+                        onPressed: () => _launchIndiaPostUrl(
+                          Uri.parse(ArticleTrackerScreen.fallbackHomeUrl),
+                        ),
+                        icon: Icon(
+                          Icons.public,
+                          size: 16,
+                          color: cs.onSurfaceVariant,
+                        ),
+                        label: Text(
+                          'Direct link not loading? Open indiapost.gov.in',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                            decoration: TextDecoration.underline,
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _consignmentCtrl,
-                    textCapitalization: TextCapitalization.characters,
-                    maxLength: 13,
-                    inputFormatters: [_UpperCaseTrimFormatter()],
-                    decoration: InputDecoration(
-                      labelText: 'Consignment Number',
-                      hintText: 'e.g. EE123456789IN',
-                      border: const OutlineInputBorder(),
-                      counterText: '',
-                      prefixIcon: const Icon(Icons.confirmation_number_outlined),
-                      suffixIcon: _consignmentCtrl.text.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: 'Clear Consignment No.',
-                              icon: const Icon(Icons.clear),
-                              onPressed: () {
-                                setState(() {
-                                  _consignmentCtrl.clear();
-                                  _portalError = null;
-                                });
-                              },
-                            ),
-                    ),
-                    onChanged: (_) => setState(() {}),
-                    validator: (val) => ConsignmentValidator.validate(val ?? ''),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _noteCtrl,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(
-                      labelText: 'Customer Name / Note (Optional)',
-                      hintText: 'e.g. Ramesh - Aadhaar / PAN Card',
-                      border: OutlineInputBorder(),
-                      prefixIcon: Icon(Icons.person_outline),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    onPressed: _openScanner,
-                    icon: const Icon(Icons.qr_code_scanner),
-                    label: const Text('Scan Barcode'),
-                  ),
-                  const SizedBox(height: 16),
-                  _buildCaptchaCard(theme, cs),
-                  if (_portalError != null) ...[
-                    const SizedBox(height: 12),
-                    _AlertBanner(
-                      icon: Icons.error_outline,
-                      message: _portalError!,
-                      backgroundColor: cs.errorContainer,
-                      foregroundColor: cs.onErrorContainer,
                     ),
                   ],
-                  const SizedBox(height: 14),
-                  FilledButton.icon(
-                    onPressed: _isSubmitting ? null : _handleTrackArticle,
-                    icon: _isSubmitting
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2.2),
-                          )
-                        : const Icon(Icons.search),
-                    label: Text(_isSubmitting ? 'Fetching Tracking Status...' : 'Track Article'),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
-        ),
-        if (_activeResult != null) ...[
+          if (_activeResult != null && _hasCachedDetails(_activeResult!)) ...[
+            const SizedBox(height: 18),
+            _TrackingResultSection(
+              result: _activeResult!,
+              onShare: () => _shareResult(_activeResult!),
+            ),
+          ],
           const SizedBox(height: 18),
-          _TrackingResultSection(
-            result: _activeResult!,
-            isOfflineCache: _showingFromCache,
-            onShare: () => _shareResult(_activeResult!),
-          ),
-        ],
-        const SizedBox(height: 18),
-        _OfflineHistorySection(
-          history: _history,
-          activeConsignment: _activeResult?.consignmentNumber,
-          onSelect: _loadHistoryItem,
-          onDelete: _deleteHistoryItem,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildCaptchaCard(ThemeData theme, ColorScheme cs) {
-    final captchaBytes = _captchaPrompt.decodeImageBytes();
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cs.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.verified_user_outlined, size: 18, color: cs.primary),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'India Post Security CAPTCHA',
-                  style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800),
-                ),
-              ),
-              if (_isPageLoading)
-                const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              IconButton(
-                tooltip: 'Refresh CAPTCHA',
-                icon: const Icon(Icons.refresh),
-                onPressed: _webViewSupported ? _refreshCaptcha : null,
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (_serverUnavailableMessage != null)
-            _AlertBanner(
-              icon: Icons.cloud_off_outlined,
-              message: _serverUnavailableMessage!,
-              backgroundColor: cs.errorContainer,
-              foregroundColor: cs.onErrorContainer,
-              actionLabel: _webViewSupported ? 'Retry' : null,
-              onAction: _webViewSupported ? _reloadPortal : null,
-            )
-          else if (captchaBytes != null)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: cs.outlineVariant),
-              ),
-              alignment: Alignment.center,
-              child: Image.memory(
-                captchaBytes,
-                height: 52,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => Text(
-                  'Unable to render CAPTCHA image. Tap Refresh CAPTCHA or View Official Page.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: Colors.black87),
-                ),
-              ),
-            )
-          else if (_captchaPrompt.promptText.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: cs.surface,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: cs.outlineVariant),
-              ),
-              child: Text(
-                _captchaPrompt.promptText,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.5,
-                ),
-              ),
+          _OfflineHistorySection(
+            history: _history,
+            activeConsignment: _activeResult?.consignmentNumber,
+            onSelect: _loadHistoryItem,
+            onTrack: (item) => _trackOnIndiaPost(
+              consignmentNumber: item.consignmentNumber,
+              customerNote: item.customerNote,
             ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _captchaCtrl,
-            enabled: _serverUnavailableMessage == null,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) {
-              if (!_isSubmitting) _handleTrackArticle();
-            },
-            decoration: const InputDecoration(
-              labelText: 'Enter CAPTCHA',
-              hintText: 'Type the characters or answer above',
-              border: OutlineInputBorder(),
-              isDense: true,
-              prefixIcon: Icon(Icons.password_outlined),
-            ),
+            onDelete: _deleteHistoryItem,
           ),
         ],
       ),
@@ -739,12 +389,10 @@ class _ArticleTrackerScreenState extends State<ArticleTrackerScreen> {
 class _TrackingResultSection extends StatelessWidget {
   const _TrackingResultSection({
     required this.result,
-    required this.isOfflineCache,
     required this.onShare,
   });
 
   final ArticleTrackingResult result;
-  final bool isOfflineCache;
   final VoidCallback onShare;
 
   @override
@@ -779,29 +427,23 @@ class _TrackingResultSection extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: isOfflineCache ? cs.secondaryContainer : cs.primaryContainer,
+                        color: cs.secondaryContainer,
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            isOfflineCache ? Icons.offline_pin : Icons.cloud_done_outlined,
+                            Icons.offline_pin,
                             size: 14,
-                            color: isOfflineCache
-                                ? cs.onSecondaryContainer
-                                : cs.onPrimaryContainer,
+                            color: cs.onSecondaryContainer,
                           ),
                           const SizedBox(width: 5),
                           Text(
-                            isOfflineCache
-                                ? 'Offline Cache • $savedTimeStr'
-                                : 'Live Result • $savedTimeStr',
+                            'Offline Cache • $savedTimeStr',
                             style: theme.textTheme.labelSmall?.copyWith(
                               fontWeight: FontWeight.w700,
-                              color: isOfflineCache
-                                  ? cs.onSecondaryContainer
-                                  : cs.onPrimaryContainer,
+                              color: cs.onSecondaryContainer,
                             ),
                           ),
                         ],
@@ -1122,12 +764,14 @@ class _OfflineHistorySection extends StatelessWidget {
     required this.history,
     required this.activeConsignment,
     required this.onSelect,
+    required this.onTrack,
     required this.onDelete,
   });
 
   final List<ArticleTrackingResult> history;
   final String? activeConsignment;
   final ValueChanged<ArticleTrackingResult> onSelect;
+  final ValueChanged<ArticleTrackingResult> onTrack;
   final ValueChanged<ArticleTrackingResult> onDelete;
 
   @override
@@ -1160,7 +804,7 @@ class _OfflineHistorySection extends StatelessWidget {
             const SizedBox(height: 10),
             if (history.isEmpty)
               Text(
-                'Tracked articles are automatically saved here so you can check delivery history even when offline.',
+                'Tracked or saved consignments appear here offline so you can copy & track them on India Post anytime.',
                 style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
               )
             else
@@ -1169,6 +813,7 @@ class _OfflineHistorySection extends StatelessWidget {
                   item: item,
                   selected: item.consignmentNumber == activeConsignment,
                   onTap: () => onSelect(item),
+                  onTrack: () => onTrack(item),
                   onDelete: () => onDelete(item),
                 ),
                 if (item != history.last) const Divider(height: 12),
@@ -1185,12 +830,14 @@ class _HistoryRowTile extends StatelessWidget {
     required this.item,
     required this.selected,
     required this.onTap,
+    required this.onTrack,
     required this.onDelete,
   });
 
   final ArticleTrackingResult item;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback onTrack;
   final VoidCallback onDelete;
 
   @override
@@ -1256,6 +903,18 @@ class _HistoryRowTile extends StatelessWidget {
                 ],
               ),
             ),
+            Tooltip(
+              message: 'Track on India Post',
+              child: TextButton.icon(
+                onPressed: onTrack,
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.open_in_new, size: 16),
+                label: const Text('Track'),
+              ),
+            ),
             IconButton(
               tooltip: 'Remove from history',
               icon: Icon(Icons.delete_outline, color: cs.onSurfaceVariant, size: 20),
@@ -1290,58 +949,6 @@ class _MetaItem extends StatelessWidget {
             text: value,
             style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w700),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AlertBanner extends StatelessWidget {
-  const _AlertBanner({
-    required this.icon,
-    required this.message,
-    required this.backgroundColor,
-    required this.foregroundColor,
-    this.actionLabel,
-    this.onAction,
-  });
-
-  final IconData icon;
-  final String message;
-  final Color backgroundColor;
-  final Color foregroundColor;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 20, color: foregroundColor),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              message,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: foregroundColor,
-                    fontWeight: FontWeight.w600,
-                  ),
-            ),
-          ),
-          if (actionLabel != null && onAction != null)
-            TextButton(
-              onPressed: onAction,
-              child: Text(
-                actionLabel!,
-                style: TextStyle(color: foregroundColor, fontWeight: FontWeight.w800),
-              ),
-            ),
         ],
       ),
     );

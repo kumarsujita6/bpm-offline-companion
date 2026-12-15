@@ -13,15 +13,6 @@
 -keep class io.flutter.embedding.** { *; }
 -dontwarn io.flutter.embedding.**
 
-# webview_flutter JavaScript channel & Android WebView bridge
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface <methods>;
-}
--keep class io.flutter.plugins.webviewflutter.** { *; }
--keepclassmembers class io.flutter.plugins.webviewflutter.JavaScriptChannel {
-    public void postMessage(java.lang.String);
-}
-
 # mobile_scanner / ML Kit Barcode Scanning / CameraX
 -keep class dev.steenbakker.mobile_scanner.** { *; }
 -keep class com.google.mlkit.** { *; }

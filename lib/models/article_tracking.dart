@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:intl/intl.dart';
 
 import '../constants/app_info.dart';
@@ -233,7 +230,7 @@ class ArticleTrackingResult {
     if (events.isNotEmpty) {
       return events.first.event;
     }
-    return 'Status Recorded';
+    return 'Saved Offline';
   }
 
   ArticleTrackingResult copyWith({
@@ -328,154 +325,6 @@ class ArticleTrackingResult {
     sb.writeln();
     sb.write(AppInfo.slipFooter);
     return sb.toString();
-  }
-}
-
-/// Extracted CAPTCHA payload sent from the hidden portal WebView for manual human input.
-class CaptchaPrompt {
-  const CaptchaPrompt({
-    required this.mode,
-    this.imageDataUrl,
-    this.promptText = '',
-    this.isReady = true,
-  });
-
-  final String mode; // 'image', 'text', 'math', 'fallback', 'none'
-  final String? imageDataUrl;
-  final String promptText;
-  final bool isReady;
-
-  Uint8List? decodeImageBytes() {
-    final url = imageDataUrl;
-    if (url == null || url.isEmpty) return null;
-    final commaIdx = url.indexOf(',');
-    if (commaIdx == -1) return null;
-    final b64 = url.substring(commaIdx + 1).trim();
-    if (b64.isEmpty) return null;
-    try {
-      return base64Decode(b64);
-    } catch (_) {
-      return null;
-    }
-  }
-}
-
-sealed class TrackingBridgeMessage {
-  const TrackingBridgeMessage();
-}
-
-class BridgeCaptchaMessage extends TrackingBridgeMessage {
-  const BridgeCaptchaMessage(this.prompt);
-  final CaptchaPrompt prompt;
-}
-
-class BridgeResultMessage extends TrackingBridgeMessage {
-  const BridgeResultMessage(this.result);
-  final ArticleTrackingResult result;
-}
-
-class BridgeErrorMessage extends TrackingBridgeMessage {
-  const BridgeErrorMessage({
-    required this.message,
-    this.shouldRefreshCaptcha = true,
-  });
-
-  final String message;
-  final bool shouldRefreshCaptcha;
-}
-
-class BridgeStatusMessage extends TrackingBridgeMessage {
-  const BridgeStatusMessage({
-    required this.state,
-    required this.message,
-  });
-
-  final String state;
-  final String message;
-}
-
-/// Parses structured JSON messages received from the `TrackingBridge` JS channel.
-class TrackingJsonParser {
-  TrackingJsonParser._();
-
-  static TrackingBridgeMessage? parseBridgePayload(
-    String rawJson, {
-    String fallbackConsignment = '',
-    String customerNote = '',
-    DateTime? now,
-  }) {
-    try {
-      final decoded = jsonDecode(rawJson);
-      if (decoded is! Map<String, dynamic>) return null;
-      final type = (decoded['type'] ?? '').toString().trim().toLowerCase();
-
-      switch (type) {
-        case 'captcha':
-          return BridgeCaptchaMessage(
-            CaptchaPrompt(
-              mode: (decoded['mode'] ?? 'none').toString(),
-              imageDataUrl: decoded['imageDataUrl']?.toString(),
-              promptText: (decoded['promptText'] ?? '').toString().trim(),
-              isReady: decoded['ready'] != false,
-            ),
-          );
-
-        case 'result':
-          final rawSummary = decoded['summary'] is Map<String, dynamic>
-              ? decoded['summary'] as Map<String, dynamic>
-              : <String, dynamic>{};
-          var summary = TrackingSummary.fromJson(rawSummary);
-
-          final rawEvents = decoded['events'] is List
-              ? (decoded['events'] as List)
-                  .whereType<Map<String, dynamic>>()
-                  .map(TrackingEvent.fromJson)
-                  .where((e) =>
-                      e.date.isNotEmpty ||
-                      e.time.isNotEmpty ||
-                      e.office.isNotEmpty ||
-                      e.event.isNotEmpty)
-                  .toList()
-              : <TrackingEvent>[];
-
-          final sortedEvents = sortEventsNewestFirst(rawEvents);
-          if (summary.currentStatus.isEmpty && sortedEvents.isNotEmpty) {
-            summary = summary.copyWith(currentStatus: sortedEvents.first.event);
-          }
-
-          final consignment = ConsignmentValidator.normalize(
-            (decoded['consignmentNumber'] ?? fallbackConsignment).toString(),
-          );
-
-          return BridgeResultMessage(
-            ArticleTrackingResult(
-              consignmentNumber: consignment,
-              customerNote: customerNote.trim(),
-              summary: summary,
-              events: sortedEvents,
-              fetchedAt: now ?? DateTime.now(),
-            ),
-          );
-
-        case 'error':
-          final message = (decoded['message'] ?? 'Unable to track article.').toString().trim();
-          return BridgeErrorMessage(
-            message: message.isEmpty ? 'Unable to track article.' : message,
-            shouldRefreshCaptcha: decoded['shouldRefreshCaptcha'] != false,
-          );
-
-        case 'status':
-          return BridgeStatusMessage(
-            state: (decoded['state'] ?? 'info').toString(),
-            message: (decoded['message'] ?? '').toString().trim(),
-          );
-
-        default:
-          return null;
-      }
-    } catch (_) {
-      return null;
-    }
   }
 }
 

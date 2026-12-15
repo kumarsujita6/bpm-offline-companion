@@ -69,6 +69,33 @@ class ArticleTrackingService {
     );
   }
 
+  /// Saves or updates a consignment number & note offline without erasing
+  /// any previously cached summary or timeline events.
+  Future<ArticleTrackingResult> saveOfflineEntry({
+    required String consignmentNumber,
+    String customerNote = '',
+    DateTime? now,
+  }) async {
+    final normalizedNo = ConsignmentValidator.normalize(consignmentNumber);
+    final existing = getCachedResult(normalizedNo);
+    final entry = existing != null
+        ? existing.copyWith(
+            customerNote: customerNote.trim().isNotEmpty
+                ? customerNote.trim()
+                : existing.customerNote,
+            fetchedAt: now ?? DateTime.now(),
+          )
+        : ArticleTrackingResult(
+            consignmentNumber: normalizedNo,
+            customerNote: customerNote.trim(),
+            summary: const TrackingSummary(),
+            events: const [],
+            fetchedAt: now ?? DateTime.now(),
+          );
+    await saveResult(entry);
+    return getCachedResult(normalizedNo) ?? entry;
+  }
+
   Future<void> updateNote(String consignmentNumber, String note) async {
     final normalized = ConsignmentValidator.normalize(consignmentNumber);
     final history = loadHistory().toList();

@@ -121,7 +121,7 @@ void main() {
           .first,
     );
     expect(find.text('About This App'), findsOneWidget);
-    expect(find.text('v1.3.0'), findsOneWidget);
+    expect(find.text('v1.3.1'), findsOneWidget);
     expect(find.text('Developed & Hosted by Sujit Kumar Mishra'), findsOneWidget);
     expect(find.text('BPM, Ghodapalan BO, KabiSuryanagar SO'), findsOneWidget);
   });
@@ -239,8 +239,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('RK123'), findsOneWidget);
 
-    await tester.scrollUntilVisible(find.text('Track Article'), 200, scrollable: listScrollable);
-    await tester.tap(find.text('Track Article'));
+    await tester.scrollUntilVisible(find.text('Track on India Post'), 200, scrollable: listScrollable);
+    await tester.tap(find.text('Track on India Post'));
     await tester.pumpAndSettle();
     expect(find.text('Consignment number must be exactly 13 characters'), findsOneWidget);
 

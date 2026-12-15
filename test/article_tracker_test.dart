@@ -1,113 +1,12 @@
-import 'dart:convert';
-
 import 'package:bpmhelper/constants/app_info.dart';
 import 'package:bpmhelper/models/article_tracking.dart';
 import 'package:bpmhelper/screens/article_tracker_screen.dart';
 import 'package:bpmhelper/services/article_tracking_service.dart';
-import 'package:bpmhelper/services/india_post_tracker_bridge.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-// ignore: depend_on_referenced_packages
-import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
-
-class _FakeWebViewPlatform extends WebViewPlatform {
-  String? lastUserAgent;
-  final List<Uri> loadedUris = [];
-  String pageBodyResult = '';
-
-  PageEventCallback? onPageStarted;
-  PageEventCallback? onPageFinished;
-  HttpResponseErrorCallback? onHttpError;
-  WebResourceErrorCallback? onWebResourceError;
-  void Function(JavaScriptMessage)? onJsMessage;
-
-  @override
-  PlatformNavigationDelegate createPlatformNavigationDelegate(
-    PlatformNavigationDelegateCreationParams params,
-  ) =>
-      _FakeNavigationDelegate(params, this);
-
-  @override
-  PlatformWebViewController createPlatformWebViewController(
-    PlatformWebViewControllerCreationParams params,
-  ) =>
-      _FakeWebViewController(params, this);
-
-  @override
-  PlatformWebViewWidget createPlatformWebViewWidget(
-    PlatformWebViewWidgetCreationParams params,
-  ) =>
-      _FakeWebViewWidget(params);
-}
-
-class _FakeNavigationDelegate extends PlatformNavigationDelegate {
-  _FakeNavigationDelegate(super.params, this._platform) : super.implementation();
-  final _FakeWebViewPlatform _platform;
-
-  @override
-  Future<void> setOnPageStarted(PageEventCallback onPageStarted) async {
-    _platform.onPageStarted = onPageStarted;
-  }
-
-  @override
-  Future<void> setOnPageFinished(PageEventCallback onPageFinished) async {
-    _platform.onPageFinished = onPageFinished;
-  }
-
-  @override
-  Future<void> setOnHttpError(HttpResponseErrorCallback onHttpError) async {
-    _platform.onHttpError = onHttpError;
-  }
-
-  @override
-  Future<void> setOnWebResourceError(WebResourceErrorCallback onWebResourceError) async {
-    _platform.onWebResourceError = onWebResourceError;
-  }
-}
-
-class _FakeWebViewController extends PlatformWebViewController {
-  _FakeWebViewController(super.params, this._platform) : super.implementation();
-  final _FakeWebViewPlatform _platform;
-
-  @override
-  Future<void> setJavaScriptMode(JavaScriptMode javaScriptMode) async {}
-
-  @override
-  Future<void> setUserAgent(String? userAgent) async {
-    _platform.lastUserAgent = userAgent;
-  }
-
-  @override
-  Future<void> addJavaScriptChannel(
-    JavaScriptChannelParams javaScriptChannelParams,
-  ) async {
-    _platform.onJsMessage = javaScriptChannelParams.onMessageReceived;
-  }
-
-  @override
-  Future<void> setPlatformNavigationDelegate(PlatformNavigationDelegate handler) async {}
-
-  @override
-  Future<void> loadRequest(LoadRequestParams params) async {
-    _platform.loadedUris.add(params.uri);
-  }
-
-  @override
-  Future<void> runJavaScript(String javaScript) async {}
-
-  @override
-  Future<Object> runJavaScriptReturningResult(String javaScript) async {
-    return _platform.pageBodyResult;
-  }
-}
-
-class _FakeWebViewWidget extends PlatformWebViewWidget {
-  _FakeWebViewWidget(super.params) : super.implementation();
-
-  @override
-  Widget build(BuildContext context) => const SizedBox.shrink();
-}
+import 'package:url_launcher/url_launcher.dart';
 
 void main() {
   group('ConsignmentValidator', () {
@@ -130,39 +29,11 @@ void main() {
     });
   });
 
-  group('TrackingJsonParser & Status Classification', () {
-    test('parses base64 image CAPTCHA and math/text CAPTCHA payloads cleanly', () {
-      final samplePng = base64Encode([137, 80, 78, 71, 13, 10, 26, 10]);
-      final imgMsg = TrackingJsonParser.parseBridgePayload(
-        jsonEncode({
-          'type': 'captcha',
-          'mode': 'image',
-          'imageDataUrl': 'data:image/png;base64,$samplePng',
-          'promptText': 'Enter characters shown',
-          'ready': true,
-        }),
-      );
-      expect(imgMsg, isA<BridgeCaptchaMessage>());
-      final captcha = (imgMsg! as BridgeCaptchaMessage).prompt;
-      expect(captcha.mode, 'image');
-      expect(captcha.decodeImageBytes(), equals([137, 80, 78, 71, 13, 10, 26, 10]));
-
-      final mathMsg = TrackingJsonParser.parseBridgePayload(
-        jsonEncode({
-          'type': 'captcha',
-          'mode': 'math',
-          'promptText': 'Evaluate: 8 + 4',
-          'ready': true,
-        }),
-      );
-      expect(mathMsg, isA<BridgeCaptchaMessage>());
-      expect((mathMsg! as BridgeCaptchaMessage).prompt.promptText, 'Evaluate: 8 + 4');
-    });
-
-    test('parses result summary, sorts timeline newest-on-top, and formats share text', () {
-      final rawPayload = jsonEncode({
-        'type': 'result',
+  group('Status Classification & Share Formatting', () {
+    test('classifies status tones, sorts events newest-first, and formats share text', () {
+      final result = ArticleTrackingResult.fromJson({
         'consignmentNumber': 'ee123456789in',
+        'customerNote': 'Suresh - Aadhaar',
         'summary': {
           'bookedAt': 'KabiSuryanagar SO',
           'bookedOn': '10/12/2026 10:15:00',
@@ -171,7 +42,6 @@ void main() {
           'articleType': 'Inland Speed Post',
           'deliveryLocation': 'Ghodapalan BO',
         },
-        // Supply oldest-first rows to confirm parser reverses cleanly to newest-first.
         'events': [
           {
             'date': '10/12/2026',
@@ -192,58 +62,30 @@ void main() {
             'event': 'Item Delivered(Addressee)',
           },
         ],
+        'fetchedAt': '2026-12-12T15:00:00.000',
       });
 
-      final msg = TrackingJsonParser.parseBridgePayload(
-        rawPayload,
-        customerNote: 'Suresh - Aadhaar',
-        now: DateTime(2026, 12, 12, 15, 0),
-      );
-      expect(msg, isA<BridgeResultMessage>());
-      final res = (msg! as BridgeResultMessage).result;
+      expect(result.consignmentNumber, 'EE123456789IN');
+      expect(result.effectiveStatus, 'Item Delivered(Addressee)');
+      expect(result.events.first.event, 'Item Delivered(Addressee)');
+      expect(result.events.last.event, 'Item Booked');
 
-      expect(res.consignmentNumber, 'EE123456789IN');
-      expect(res.customerNote, 'Suresh - Aadhaar');
-      expect(res.summary.articleType, 'Inland Speed Post');
-      expect(res.summary.destinationPincode, '761104');
-      expect(res.summary.deliveryLocation, 'Ghodapalan BO');
-      expect(res.effectiveStatus, 'Item Delivered(Addressee)');
-      expect(res.events.length, 3);
-      expect(res.events.first.event, 'Item Delivered(Addressee)');
-      expect(res.events.last.event, 'Item Booked');
-
-      expect(classifyTrackingStatus(res.effectiveStatus), TrackingStatusTone.delivered);
+      expect(classifyTrackingStatus(result.effectiveStatus), TrackingStatusTone.delivered);
       expect(classifyTrackingStatus('Out for Delivery'), TrackingStatusTone.outForDelivery);
       expect(classifyTrackingStatus('Door Locked - Not Delivered'), TrackingStatusTone.exception);
       expect(classifyTrackingStatus('Item Dispatched'), TrackingStatusTone.inTransit);
 
-      final share = res.buildShareText();
+      final share = result.buildShareText();
       expect(share, contains('EE123456789IN'));
       expect(share, contains('Suresh - Aadhaar'));
       expect(share, contains('Item Delivered(Addressee)'));
       expect(share, contains('KabiSuryanagar SO -> Ghodapalan BO - PIN 761104'));
       expect(share, contains(AppInfo.slipFooter));
     });
-
-    test('parses error payloads and ignores malformed JSON safely', () {
-      final errMsg = TrackingJsonParser.parseBridgePayload(
-        jsonEncode({
-          'type': 'error',
-          'message': 'Invalid Captcha! Please try again.',
-          'shouldRefreshCaptcha': true,
-        }),
-      );
-      expect(errMsg, isA<BridgeErrorMessage>());
-      final err = errMsg! as BridgeErrorMessage;
-      expect(err.message, 'Invalid Captcha! Please try again.');
-      expect(err.shouldRefreshCaptcha, isTrue);
-
-      expect(TrackingJsonParser.parseBridgePayload('not json'), isNull);
-    });
   });
 
   group('ArticleTrackingService Offline Cache', () {
-    test('persists, reloads, preserves notes, and deletes cached tracking results', () async {
+    test('persists, reloads, preserves notes and cached summaries, and deletes entries', () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       final service = ArticleTrackingService(prefs: prefs);
@@ -274,234 +116,145 @@ void main() {
       expect(cached, isNotNull);
       expect(cached!.customerNote, 'Sita Devi');
 
-      // Re-tracking without typing a note preserves the saved customer note.
-      final updatedItem1 = item1.copyWith(
-        customerNote: '',
-        summary: item1.summary.copyWith(currentStatus: 'Item Delivered(Addressee)'),
-        fetchedAt: DateTime(2026, 12, 14, 15, 0),
+      // Re-saving via saveOfflineEntry updates note without wiping cached details.
+      await service.saveOfflineEntry(
+        consignmentNumber: 'EE111111111IN',
+        customerNote: 'Sita Devi - Passbook',
       );
-      await service.saveResult(updatedItem1);
+      final updated = service.getCachedResult('EE111111111IN')!;
+      expect(updated.customerNote, 'Sita Devi - Passbook');
+      expect(updated.effectiveStatus, 'Item Dispatched');
+      expect(updated.events.length, 1);
 
-      final reloaded = service.getCachedResult('EE111111111IN');
-      expect(reloaded!.customerNote, 'Sita Devi');
-      expect(reloaded.effectiveStatus, 'Item Delivered(Addressee)');
-
-      await service.updateNote('EE111111111IN', 'Sita Devi - Passbook');
-      expect(service.getCachedResult('EE111111111IN')!.customerNote, 'Sita Devi - Passbook');
+      // Saving a fresh offline entry stores an empty summary with 'Saved Offline' status.
+      await service.saveOfflineEntry(
+        consignmentNumber: 'RK999999999IN',
+        customerNote: 'Ramesh',
+      );
+      final fresh = service.getCachedResult('RK999999999IN')!;
+      expect(fresh.effectiveStatus, 'Saved Offline');
+      expect(fresh.customerNote, 'Ramesh');
 
       await service.deleteEntry('EE111111111IN');
+      await service.deleteEntry('RK999999999IN');
       expect(service.loadHistory(), isEmpty);
     });
   });
 
-  group('IndiaPostTrackerBridge & ArticleTrackerScreen Error Handling', () {
-    test('uses exact official URL, Android Chrome UA, and detects server error indicators', () {
+  group('ArticleTrackerScreen Chrome Custom Tabs Flow', () {
+    testWidgets('saves offline, copies to clipboard, shows snackbar, and launches Chrome Custom Tabs from form, history, and fallback link', (tester) async {
+      String? copiedText;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          final args = call.arguments as Map<dynamic, dynamic>;
+          copiedText = args['text']?.toString();
+        }
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      final launchedCalls = <(Uri, LaunchMode)>[];
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final service = ArticleTrackingService(prefs: prefs);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ArticleTrackerScreen(
+            trackingService: service,
+            urlLauncher: (uri, mode) async {
+              launchedCalls.add((uri, mode));
+              return true;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Save Offline persists entry without launching browser.
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Consignment Number'),
+        'rk111111111in',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Customer Name / Note (Optional)'),
+        'Kishore',
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Save Offline'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Saved RK111111111IN offline.'), findsOneWidget);
+      expect(launchedCalls, isEmpty);
+      expect(service.getCachedResult('RK111111111IN')?.customerNote, 'Kishore');
+
+      // Track on India Post from form: saves/updates, copies to clipboard, shows snackbar, launches Custom Tabs.
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Consignment Number'),
+        'ee123456789in',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Customer Name / Note (Optional)'),
+        'Ramesh - Aadhaar',
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Track on India Post'));
+      await tester.pumpAndSettle();
+
+      expect(copiedText, 'EE123456789IN');
       expect(
-        IndiaPostTrackerBridge.officialTrackingUrl,
+        find.text('EE123456789IN copied! Paste it on the India Post page.'),
+        findsOneWidget,
+      );
+      expect(launchedCalls.length, 1);
+      expect(
+        launchedCalls.last.$1.toString(),
         'https://www.indiapost.gov.in/_layouts/15/DOP.Portal.Tracking/TrackConsignment.aspx',
       );
-      expect(IndiaPostTrackerBridge.androidChromeUserAgent, contains('Chrome/'));
-      expect(IndiaPostTrackerBridge.androidChromeUserAgent, contains('Android'));
-      expect(IndiaPostTrackerBridge.androidChromeUserAgent, isNot(contains('; wv')));
+      expect(launchedCalls.last.$2, LaunchMode.inAppBrowserView);
+      expect(service.getCachedResult('EE123456789IN')?.customerNote, 'Ramesh - Aadhaar');
 
-      expect(IndiaPostTrackerBridge.isServerErrorStatusCode(500), isTrue);
-      expect(IndiaPostTrackerBridge.isServerErrorStatusCode(502), isTrue);
-      expect(IndiaPostTrackerBridge.isServerErrorStatusCode(503), isTrue);
-      expect(IndiaPostTrackerBridge.isServerErrorStatusCode(404), isFalse);
-      expect(IndiaPostTrackerBridge.isServerErrorStatusCode(null), isFalse);
+      // Wait for floating snackbar to dismiss (simulating returning from Chrome Custom Tabs),
+      // then scroll to the second saved history card and tap its Track button.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView), const Offset(0, -350));
+      await tester.pumpAndSettle();
 
+      final historyTrackButtons = find.text('Track');
+      expect(historyTrackButtons, findsNWidgets(2));
+      await tester.tap(historyTrackButtons.last);
+      await tester.pumpAndSettle();
+
+      expect(copiedText, 'RK111111111IN');
       expect(
-        IndiaPostTrackerBridge.containsServerUnavailableError('<h1>502 - Bad Gateway</h1>'),
-        isTrue,
+        find.text('RK111111111IN copied! Paste it on the India Post page.'),
+        findsOneWidget,
       );
+      expect(launchedCalls.length, 2);
       expect(
-        IndiaPostTrackerBridge.containsServerUnavailableError('HTTP Error 503. Service Unavailable'),
-        isTrue,
-      );
-      expect(
-        IndiaPostTrackerBridge.containsServerUnavailableError('Track Consignment - India Post'),
-        isFalse,
-      );
-
-      final statusMsg = TrackingJsonParser.parseBridgePayload(
-        jsonEncode({
-          'type': 'status',
-          'state': 'server_unavailable',
-          'message': IndiaPostTrackerBridge.serverUnavailableMessage,
-        }),
-      );
-      expect(statusMsg, isA<BridgeStatusMessage>());
-      final status = statusMsg! as BridgeStatusMessage;
-      expect(status.state, 'server_unavailable');
-      expect(status.message, IndiaPostTrackerBridge.serverUnavailableMessage);
-    });
-
-    testWidgets('shows error banner and Retry on HTTP >= 500 and reloads on Retry', (tester) async {
-      final platform = _FakeWebViewPlatform();
-      WebViewPlatform.instance = platform;
-
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final service = ArticleTrackingService(prefs: prefs);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: ArticleTrackerScreen(trackingService: service),
-        ),
-      );
-      await tester.pump();
-
-      expect(platform.lastUserAgent, IndiaPostTrackerBridge.androidChromeUserAgent);
-      expect(
-        platform.loadedUris.single.toString(),
+        launchedCalls.last.$1.toString(),
         'https://www.indiapost.gov.in/_layouts/15/DOP.Portal.Tracking/TrackConsignment.aspx',
       );
+      expect(launchedCalls.last.$2, LaunchMode.inAppBrowserView);
 
-      // Non-5xx HTTP error should not trigger the server-unavailable banner.
-      platform.onHttpError?.call(
-        HttpResponseError(
-          request: WebResourceRequest(
-            uri: Uri.parse(IndiaPostTrackerBridge.officialTrackingUrl),
-          ),
-          response: const WebResourceResponse(uri: null, statusCode: 404),
-        ),
-      );
-      await tester.pump();
-      expect(find.text(IndiaPostTrackerBridge.serverUnavailableMessage), findsNothing);
-
-      // HTTP 502 error triggers banner + Retry and survives subsequent onPageFinished.
-      platform.onHttpError?.call(
-        HttpResponseError(
-          request: WebResourceRequest(
-            uri: Uri.parse(IndiaPostTrackerBridge.officialTrackingUrl),
-          ),
-          response: const WebResourceResponse(uri: null, statusCode: 502),
-        ),
-      );
-      platform.onPageFinished?.call(IndiaPostTrackerBridge.officialTrackingUrl);
+      // Subtle fallback link opens https://www.indiapost.gov.in/ via Chrome Custom Tabs.
+      await tester.drag(find.byType(ListView), const Offset(0, 350));
+      await tester.pumpAndSettle();
+      final fallbackLink = find.text('Direct link not loading? Open indiapost.gov.in');
+      await tester.ensureVisible(fallbackLink);
+      await tester.tap(fallbackLink);
       await tester.pumpAndSettle();
 
-      expect(find.text(IndiaPostTrackerBridge.serverUnavailableMessage), findsOneWidget);
-      expect(find.text('Retry'), findsOneWidget);
-
-      await tester.ensureVisible(find.text('Retry'));
-      await tester.tap(find.text('Retry'));
-      await tester.pump();
-
-      expect(platform.loadedUris.length, 2);
-      expect(find.text(IndiaPostTrackerBridge.serverUnavailableMessage), findsNothing);
-      expect(find.text('Loading India Post tracking session...'), findsOneWidget);
-
-      // Clean up pending 15s load timeout timer before test disposal.
-      platform.onJsMessage?.call(
-        JavaScriptMessage(
-          message: jsonEncode({
-            'type': 'captcha',
-            'mode': 'math',
-            'promptText': '2 + 3 =',
-            'ready': true,
-          }),
-        ),
-      );
-      await tester.pump();
-    });
-
-    testWidgets('detects 502 / Service Unavailable in page body on page finish', (tester) async {
-      final platform = _FakeWebViewPlatform();
-      WebViewPlatform.instance = platform;
-
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final service = ArticleTrackingService(prefs: prefs);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: ArticleTrackerScreen(trackingService: service),
-        ),
-      );
-      await tester.pump();
-
-      platform.pageBodyResult = '502 - Bad Gateway\nWeb server received an invalid response.';
-      platform.onPageStarted?.call(IndiaPostTrackerBridge.officialTrackingUrl);
-      platform.onPageFinished?.call(IndiaPostTrackerBridge.officialTrackingUrl);
-      await tester.pumpAndSettle();
-
-      expect(find.text(IndiaPostTrackerBridge.serverUnavailableMessage), findsOneWidget);
-      expect(find.text('Retry'), findsOneWidget);
-
-      await tester.ensureVisible(find.text('Retry'));
-      await tester.tap(find.text('Retry'));
-      await tester.pump();
-
-      platform.pageBodyResult = 'Service Unavailable\nHTTP Error 503. The service is unavailable.';
-      platform.onPageStarted?.call(IndiaPostTrackerBridge.officialTrackingUrl);
-      platform.onPageFinished?.call(IndiaPostTrackerBridge.officialTrackingUrl);
-      await tester.pumpAndSettle();
-
-      expect(find.text(IndiaPostTrackerBridge.serverUnavailableMessage), findsOneWidget);
-      expect(find.text('Retry'), findsOneWidget);
-    });
-
-    testWidgets('replaces waiting CAPTCHA prompt with error banner and Retry after 15s timeout', (tester) async {
-      final platform = _FakeWebViewPlatform();
-      WebViewPlatform.instance = platform;
-
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final service = ArticleTrackingService(prefs: prefs);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: ArticleTrackerScreen(trackingService: service),
-        ),
-      );
-      await tester.pump();
-
-      // Simulate bridge posting "Waiting for India Post page CAPTCHA prompt..." without ready state.
-      platform.onPageFinished?.call(IndiaPostTrackerBridge.officialTrackingUrl);
-      platform.onJsMessage?.call(
-        JavaScriptMessage(
-          message: jsonEncode({
-            'type': 'captcha',
-            'mode': 'none',
-            'promptText': 'Waiting for India Post page CAPTCHA prompt...',
-            'ready': false,
-          }),
-        ),
-      );
-      await tester.pump();
-
-      expect(find.text('Waiting for India Post page CAPTCHA prompt...'), findsOneWidget);
-      expect(find.text(IndiaPostTrackerBridge.serverUnavailableMessage), findsNothing);
-
-      // Advance past the 15-second load timeout.
-      await tester.pump(const Duration(seconds: 15));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Waiting for India Post page CAPTCHA prompt...'), findsNothing);
-      expect(find.text(IndiaPostTrackerBridge.serverUnavailableMessage), findsOneWidget);
-      expect(find.text('Retry'), findsOneWidget);
-
-      // Tapping Retry recovers when a ready CAPTCHA arrives; timer is cancelled.
-      await tester.ensureVisible(find.text('Retry'));
-      await tester.tap(find.text('Retry'));
-      await tester.pump();
-
-      platform.onJsMessage?.call(
-        JavaScriptMessage(
-          message: jsonEncode({
-            'type': 'captcha',
-            'mode': 'math',
-            'promptText': 'Evaluate: 7 + 2',
-            'ready': true,
-          }),
-        ),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 16));
-
-      expect(find.text('Evaluate: 7 + 2'), findsOneWidget);
-      expect(find.text(IndiaPostTrackerBridge.serverUnavailableMessage), findsNothing);
+      expect(launchedCalls.length, 3);
+      expect(launchedCalls.last.$1.toString(), 'https://www.indiapost.gov.in/');
+      expect(launchedCalls.last.$2, LaunchMode.inAppBrowserView);
     });
   });
 }
