@@ -1,13 +1,14 @@
 import 'dart:async';
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageRoute;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
-import '../models/article_tracking.dart';
 import '../models/barcode_relay_item.dart';
 import '../services/barcode_relay_service.dart';
+import '../utils/consignment_validator.dart';
 import 'barcode_display_screen.dart';
 
 /// Auto-uppercases article input while stripping whitespace safely.
@@ -36,11 +37,26 @@ class BarcodeRelayScreen extends StatefulWidget {
   final BarcodeRelayService relayService;
   final bool enableScanner;
 
+  /// Creates an energy-efficient scanner controller tuned to prevent overheating.
+  static MobileScannerController createRelayScannerController() {
+    return MobileScannerController(
+      detectionSpeed: DetectionSpeed.normal,
+      detectionTimeoutMs: 750,
+      cameraResolution: const Size(1280, 720),
+      facing: CameraFacing.back,
+      formats: const [
+        BarcodeFormat.code128,
+        BarcodeFormat.qrCode,
+      ],
+    );
+  }
+
   @override
   State<BarcodeRelayScreen> createState() => _BarcodeRelayScreenState();
 }
 
-class _BarcodeRelayScreenState extends State<BarcodeRelayScreen> {
+class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
+    with WidgetsBindingObserver {
   final _manualFormKey = GlobalKey<FormState>();
   late final TextEditingController _manualCtrl;
   MobileScannerController? _scannerController;
@@ -53,38 +69,87 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen> {
 
   String? _lastDuplicateCode;
   DateTime? _lastDuplicateToastAt;
+  bool _isCameraPaused = false;
   bool _scannerPausedForRelay = false;
+  bool _isAppInBackground = false;
+  CameraFacing _preferredFacing = CameraFacing.back;
+
+  bool get _shouldScannerRun =>
+      !_isCameraPaused && !_scannerPausedForRelay && !_isAppInBackground;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _manualCtrl = TextEditingController();
     _items = widget.relayService.loadBatch();
 
     if (widget.enableScanner) {
-      _scannerController = MobileScannerController(
-        detectionSpeed: DetectionSpeed.normal,
-        detectionTimeoutMs: 450,
-        facing: CameraFacing.back,
-        formats: const [
-          BarcodeFormat.code128,
-          BarcodeFormat.code39,
-          BarcodeFormat.code93,
-          BarcodeFormat.codabar,
-          BarcodeFormat.ean13,
-          BarcodeFormat.qrCode,
-          BarcodeFormat.dataMatrix,
-        ],
-      );
+      _scannerController = BarcodeRelayScreen.createRelayScannerController();
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scanFlashTimer?.cancel();
     _manualCtrl.dispose();
     _scannerController?.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final controller = _scannerController;
+    if (controller == null) return;
+
+    switch (state) {
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        _isAppInBackground = true;
+        if (controller.value.hasCameraPermission) {
+          unawaited(_stopScannerSafely());
+        }
+      case AppLifecycleState.resumed:
+        _isAppInBackground = false;
+        if (controller.value.hasCameraPermission) {
+          unawaited(_startScannerIfAllowed());
+        }
+    }
+  }
+
+  Future<void> _stopScannerSafely() async {
+    final controller = _scannerController;
+    if (controller == null) return;
+    final dir = controller.value.cameraDirection;
+    if (dir == CameraFacing.front || dir == CameraFacing.back) {
+      _preferredFacing = dir;
+    }
+    try {
+      await controller.stop();
+    } catch (_) {}
+  }
+
+  Future<void> _startScannerIfAllowed() async {
+    final controller = _scannerController;
+    if (controller == null || !_shouldScannerRun || !mounted) return;
+    if (controller.value.isRunning || controller.value.isStarting) return;
+    try {
+      await controller.start(cameraDirection: _preferredFacing);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleCameraPause() async {
+    HapticFeedback.selectionClick();
+    final nextPaused = !_isCameraPaused;
+    setState(() => _isCameraPaused = nextPaused);
+    if (nextPaused) {
+      await _stopScannerSafely();
+    } else {
+      await _startScannerIfAllowed();
+    }
   }
 
   void _triggerScanSuccessFeedback(String articleNumber) {
@@ -124,7 +189,7 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen> {
   }
 
   Future<void> _onDetect(BarcodeCapture capture) async {
-    if (_isProcessingScan || _scannerPausedForRelay) return;
+    if (_isProcessingScan || !_shouldScannerRun) return;
     _isProcessingScan = true;
     try {
       for (final barcode in capture.barcodes) {
@@ -153,9 +218,13 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen> {
 
   Future<void> _switchCamera() async {
     final controller = _scannerController;
-    if (controller == null) return;
+    if (controller == null || _isCameraPaused) return;
     try {
       await controller.switchCamera();
+      final dir = controller.value.cameraDirection;
+      if (dir == CameraFacing.front || dir == CameraFacing.back) {
+        _preferredFacing = dir;
+      }
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -233,22 +302,13 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen> {
 
   Future<void> _openOfficeScanRelay({int initialIndex = 0}) async {
     if (_items.isEmpty) return;
-    final controller = _scannerController;
-    final resumeDirection =
-        controller?.value.cameraDirection == CameraFacing.front
-            ? CameraFacing.front
-            : CameraFacing.back;
 
     _scannerPausedForRelay = true;
-    if (controller != null) {
-      try {
-        await controller.stop();
-      } catch (_) {}
-    }
+    await _stopScannerSafely();
 
     if (!mounted) return;
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      CupertinoPageRoute<void>(
         builder: (_) => BarcodeDisplayScreen(
           relayService: widget.relayService,
           initialItems: _items,
@@ -263,11 +323,7 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen> {
       _scannerPausedForRelay = false;
     });
 
-    if (controller != null) {
-      try {
-        await controller.start(cameraDirection: resumeDirection);
-      } catch (_) {}
-    }
+    await _startScannerIfAllowed();
   }
 
   @override
@@ -308,6 +364,9 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen> {
             _buildScannerCard(theme, cs, countLabel),
           Expanded(
             child: ListView(
+              physics: const BouncingScrollPhysics(
+                parent: AlwaysScrollableScrollPhysics(),
+              ),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
               children: [
                 _buildManualEntryCard(theme),
@@ -378,23 +437,61 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen> {
                     );
                   },
                 ),
-                IgnorePointer(
-                  child: Center(
-                    child: Container(
-                      width: 240,
-                      height: 110,
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                          color: _showScanFlash
-                              ? const Color(0xFF00E676)
-                              : Colors.amberAccent,
-                          width: _showScanFlash ? 3.5 : 2.5,
+                if (_isCameraPaused)
+                  const ColoredBox(
+                    color: Color(0xE6111315),
+                    child: Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.pause_circle_outline,
+                              color: Colors.white70,
+                              size: 40,
+                            ),
+                            SizedBox(height: 8),
+                            Text(
+                              'Camera Paused',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                              ),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              'Tap Resume Camera below to continue scanning',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
                         ),
-                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  )
+                else
+                  IgnorePointer(
+                    child: Center(
+                      child: Container(
+                        width: 240,
+                        height: 110,
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                            color: _showScanFlash
+                                ? const Color(0xFF00E676)
+                                : Colors.amberAccent,
+                            width: _showScanFlash ? 3.5 : 2.5,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                     ),
                   ),
-                ),
                 if (_showScanFlash)
                   IgnorePointer(
                     child: AnimatedOpacity(
@@ -464,25 +561,47 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen> {
           ValueListenableBuilder<MobileScannerState>(
             valueListenable: controller,
             builder: (context, state, _) {
-              final isFrontCamera = state.cameraDirection == CameraFacing.front;
-              final torchAvailable = state.torchState != TorchState.unavailable;
+              final effectiveDirection =
+                  state.cameraDirection == CameraFacing.front ||
+                          state.cameraDirection == CameraFacing.back
+                      ? state.cameraDirection
+                      : _preferredFacing;
+              final isFrontCamera = effectiveDirection == CameraFacing.front;
+              final torchAvailable =
+                  !_isCameraPaused && state.torchState != TorchState.unavailable;
               final torchOn = state.torchState == TorchState.on;
 
               return Container(
                 color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 child: Row(
                   children: [
                     Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: _switchCamera,
-                        icon: const Icon(Icons.cameraswitch),
-                        label: Text(
-                          isFrontCamera
-                              ? 'Front Cam (Tabletop)'
-                              : 'Switch Camera (Rear)',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
+                      child: _isCameraPaused
+                          ? FilledButton.icon(
+                              onPressed: _toggleCameraPause,
+                              icon: const Icon(Icons.play_arrow_rounded),
+                              label: const Text(
+                                'Resume Camera',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                            )
+                          : FilledButton.tonalIcon(
+                              onPressed: _toggleCameraPause,
+                              icon: const Icon(Icons.pause_rounded),
+                              label: const Text(
+                                'Pause Camera',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.tonalIcon(
+                      onPressed: _isCameraPaused ? null : _switchCamera,
+                      icon: const Icon(Icons.cameraswitch),
+                      label: Text(
+                        isFrontCamera ? 'Front' : 'Rear',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
                     if (!isFrontCamera) ...[

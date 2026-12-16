@@ -25,8 +25,10 @@
     public static ** valueOf(java.lang.String);
 }
 
-# printing, share_plus & wakelock_plus plugins
+# printing, share_plus, wakelock_plus, open_filex & package_info_plus plugins
 -keep class net.nfet.flutter.printing.** { *; }
 -keep class android.print.PdfConvert { *; }
 -keep class dev.fluttercommunity.plus.share.** { *; }
 -keep class dev.fluttercommunity.plus.wakelock.** { *; }
+-keep class dev.fluttercommunity.plus.packageinfo.** { *; }
+-keep class com.crazecoder.openfile.** { *; }

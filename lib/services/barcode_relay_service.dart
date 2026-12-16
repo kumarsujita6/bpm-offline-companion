@@ -2,8 +2,8 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../models/article_tracking.dart';
 import '../models/barcode_relay_item.dart';
+import '../utils/consignment_validator.dart';
 
 enum BatchAddStatus {
   added,

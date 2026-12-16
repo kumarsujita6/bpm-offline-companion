@@ -193,6 +193,9 @@ class _SmallSavingsScreenState extends State<SmallSavingsScreen> {
         title: const Text('Small Savings Calculators'),
       ),
       body: ListView(
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
         padding: const EdgeInsets.all(16),
         children: [
           SingleChildScrollView(

@@ -308,6 +308,9 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
         children: [
           Expanded(
             child: ListView(
+              physics: const BouncingScrollPhysics(
+                parent: AlwaysScrollableScrollPhysics(),
+              ),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
               children: [
                 // Office Profile Card

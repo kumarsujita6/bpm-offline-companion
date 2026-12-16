@@ -2,11 +2,39 @@ import 'package:barcode_widget/barcode_widget.dart';
 import 'package:bpmhelper/screens/barcode_display_screen.dart';
 import 'package:bpmhelper/screens/barcode_relay_screen.dart';
 import 'package:bpmhelper/services/barcode_relay_service.dart';
+import 'package:bpmhelper/utils/consignment_validator.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  group('ConsignmentValidator', () {
+    test('normalizes, validates length/characters, and extracts from barcode/QR', () {
+      expect(ConsignmentValidator.normalize('  ee123456789in  '), 'EE123456789IN');
+      expect(ConsignmentValidator.validate(''), isNotNull);
+      expect(
+        ConsignmentValidator.validate('EE12345'),
+        'Consignment number must be exactly 13 characters',
+      );
+      expect(
+        ConsignmentValidator.validate('EE123456789IN0'),
+        'Consignment number must be exactly 13 characters',
+      );
+      expect(ConsignmentValidator.validate('EE1234567-9IN'), isNotNull);
+      expect(ConsignmentValidator.validate(' ee123456789in '), isNull);
+
+      expect(ConsignmentValidator.isStandardUpuFormat('EE123456789IN'), isTrue);
+      expect(ConsignmentValidator.isStandardUpuFormat('1234567890123'), isFalse);
+
+      expect(ConsignmentValidator.extractFromBarcode(' rk987654321in '), 'RK987654321IN');
+      expect(
+        ConsignmentValidator.extractFromBarcode('https://indiapost.gov.in/track?no=CP112233445IN'),
+        'CP112233445IN',
+      );
+    });
+  });
+
   group('BarcodeRelayService Persistence & Deduplication', () {
     test('persists queue across reloads, prevents duplicates, tracks done state, and clears', () async {
       SharedPreferences.setMockInitialValues({});
@@ -58,6 +86,18 @@ void main() {
   });
 
   group('BarcodeRelayScreen & BarcodeDisplayScreen UI', () {
+    test('configures MobileScannerController for low-heat scanning', () {
+      final controller = BarcodeRelayScreen.createRelayScannerController();
+      addTearDown(controller.dispose);
+      expect(
+        controller.formats,
+        const [BarcodeFormat.code128, BarcodeFormat.qrCode],
+      );
+      expect(controller.detectionSpeed, DetectionSpeed.normal);
+      expect(controller.detectionTimeoutMs, 750);
+      expect(controller.cameraResolution, const Size(1280, 720));
+    });
+
     testWidgets('adds manual rescue articles, prevents duplicates, and clears batch', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();

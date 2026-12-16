@@ -4,7 +4,9 @@ import 'package:intl/intl.dart';
 
 import '../constants/app_info.dart';
 import '../models/rates_config.dart';
+import '../services/app_updater_service.dart';
 import '../services/rate_sync_service.dart';
+import '../widgets/app_update_dialog.dart';
 
 class RateManagerScreen extends StatefulWidget {
   const RateManagerScreen({
@@ -12,11 +14,15 @@ class RateManagerScreen extends StatefulWidget {
     required this.rateSyncService,
     required this.initialRates,
     required this.onRatesUpdated,
+    this.appUpdaterService,
+    this.onUpdateAvailable,
   });
 
   final RateSyncService rateSyncService;
   final RatesConfig initialRates;
   final ValueChanged<RatesConfig> onRatesUpdated;
+  final AppUpdaterService? appUpdaterService;
+  final ValueChanged<AppReleaseInfo?>? onUpdateAvailable;
 
   @override
   State<RateManagerScreen> createState() => _RateManagerScreenState();
@@ -50,8 +56,16 @@ class _RateManagerScreenState extends State<RateManagerScreen> {
   final Map<PolicyType, TextEditingController> _bonusCtrls = {};
 
   bool _isSyncing = false;
+  bool _isCheckingUpdates = false;
+  String? _updateCheckMessage;
+  bool _updateCheckIsError = false;
+  AppReleaseInfo? _discoveredRelease;
   String? _statusMessage;
   bool _statusIsError = false;
+
+  AppUpdaterService get _updater =>
+      widget.appUpdaterService ??
+      AppUpdaterService(prefs: widget.rateSyncService.prefs);
 
   @override
   void initState() {
@@ -265,6 +279,40 @@ class _RateManagerScreenState extends State<RateManagerScreen> {
     });
   }
 
+  Future<void> _checkForAppUpdates() async {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _isCheckingUpdates = true;
+      _updateCheckMessage = null;
+      _updateCheckIsError = false;
+    });
+
+    final result = await _updater.checkForUpdates();
+    if (!mounted) return;
+
+    setState(() {
+      _isCheckingUpdates = false;
+      switch (result.status) {
+        case UpdateCheckStatus.updateAvailable:
+          _discoveredRelease = result.release;
+          _updateCheckMessage =
+              'New version v${result.release!.version} is ready to install.';
+          _updateCheckIsError = false;
+          widget.onUpdateAvailable?.call(result.release);
+        case UpdateCheckStatus.upToDate:
+          _discoveredRelease = null;
+          _updateCheckMessage =
+              'You are on the latest version (v${result.currentVersion}).';
+          _updateCheckIsError = false;
+          widget.onUpdateAvailable?.call(null);
+        case UpdateCheckStatus.failed:
+          _updateCheckMessage =
+              result.errorMessage ?? 'Could not check for updates.';
+          _updateCheckIsError = true;
+      }
+    });
+  }
+
   Widget _rateGrid(List<(String, TextEditingController, bool)> items) {
     return Wrap(
       spacing: 10,
@@ -299,9 +347,12 @@ class _RateManagerScreenState extends State<RateManagerScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Rate Manager & Sync'),
+        title: const Text('Rate Manager & Settings'),
       ),
       body: ListView(
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
         padding: const EdgeInsets.all(16),
         children: [
           if (_statusMessage != null) ...[
@@ -532,7 +583,7 @@ class _RateManagerScreenState extends State<RateManagerScreen> {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
                     children: [
@@ -540,7 +591,7 @@ class _RateManagerScreenState extends State<RateManagerScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'About This App',
+                          'About & App Updates',
                           style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
                         ),
                       ),
@@ -564,6 +615,53 @@ class _RateManagerScreenState extends State<RateManagerScreen> {
                   Text(
                     AppInfo.creditLine2,
                     style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 14),
+                  if (_updateCheckMessage != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: _updateCheckIsError
+                            ? cs.errorContainer
+                            : cs.secondaryContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        _updateCheckMessage!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: _updateCheckIsError
+                              ? cs.onErrorContainer
+                              : cs.onSecondaryContainer,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  if (_discoveredRelease != null) ...[
+                    FilledButton.icon(
+                      onPressed: () => AppUpdateDownloadDialog.show(
+                        context,
+                        updaterService: _updater,
+                        release: _discoveredRelease!,
+                      ),
+                      icon: const Icon(Icons.download_rounded),
+                      label: Text('Update Now (v${_discoveredRelease!.version})'),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  OutlinedButton.icon(
+                    onPressed: _isCheckingUpdates ? null : _checkForAppUpdates,
+                    icon: _isCheckingUpdates
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.system_update_outlined),
+                    label: Text(
+                      _isCheckingUpdates ? 'Checking GitHub...' : 'Check for Updates',
+                    ),
                   ),
                 ],
               ),

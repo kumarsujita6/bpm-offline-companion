@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../calculators/pli_rpli_calculator.dart';
 import '../calculators/small_savings_calculator.dart';
 import '../models/rates_config.dart';
+import '../widgets/age_or_dob_input.dart';
 import '../widgets/customer_summary_card.dart';
 
 class PliRpliScreen extends StatefulWidget {
@@ -27,7 +28,7 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
       : PolicyType.santosh;
   PaymentMode _paymentMode = PaymentMode.monthly;
 
-  final TextEditingController _ageController = TextEditingController(text: '30');
+  int? _effectiveAge = 30;
   final TextEditingController _spouseAgeController = TextEditingController(text: '28');
   final TextEditingController _saController = TextEditingController(text: '100000');
 
@@ -41,7 +42,6 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
 
   @override
   void dispose() {
-    _ageController.dispose();
     _spouseAgeController.dispose();
     _saController.dispose();
     super.dispose();
@@ -52,7 +52,7 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
     return PolicyType.values.where((p) => p.category == _categoryFilter).toList();
   }
 
-  int _parsedAge() => int.tryParse(_ageController.text.trim()) ?? 30;
+  int _parsedAge() => _effectiveAge ?? 30;
   int _parsedSpouseAge() => int.tryParse(_spouseAgeController.text.trim()) ?? 28;
   double _parsedSa() => double.tryParse(_saController.text.trim()) ?? 100000;
 
@@ -83,8 +83,6 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
 
   void _syncDefaultsForPolicy() {
     final cfg = widget.ratesConfig.premiumConfigs[_policyType]!;
-    final age = _parsedAge().clamp(cfg.minEntryAge, cfg.maxEntryAge);
-    _ageController.text = age.toString();
 
     final valid = _validOptionsForCurrentInputs();
     if (valid.isNotEmpty && !valid.contains(_selectedOption)) {
@@ -97,7 +95,7 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
 
     final sa = _parsedSa();
     if (sa < cfg.minSumAssured || sa > cfg.maxSumAssured) {
-      _saController.text = cfg.minSumAssured == 10000 ? '100000' : '100000';
+      _saController.text = '100000';
     }
 
     // Prefer a verified payment mode automatically when switching policy.
@@ -144,10 +142,13 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
     String? validationError;
 
     try {
-      final age = int.tryParse(_ageController.text.trim());
+      final age = _effectiveAge;
       final sa = double.tryParse(_saController.text.trim());
       if (age == null) {
-        validationError = 'Enter a valid Entry Age.';
+        validationError = 'Enter a valid Entry Age or Date of Birth.';
+      } else if (age < cfg.minEntryAge || age > cfg.maxEntryAge) {
+        validationError =
+            'Entry age ($age yrs) must be between ${cfg.minEntryAge} and ${cfg.maxEntryAge} yrs for ${_policyType.labelEn}.';
       } else if (sa == null || sa <= 0) {
         validationError = 'Enter a valid Sum Assured.';
       } else if (validOptions.isEmpty) {
@@ -176,6 +177,9 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
         title: const Text('PLI & RPLI Calculator'),
       ),
       body: ListView(
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
         padding: const EdgeInsets.all(16),
         children: [
           SegmentedButton<String>(
@@ -229,47 +233,36 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
                     },
                   ),
                   const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _ageController,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                          decoration: InputDecoration(
-                            labelText: _policyType == PolicyType.yugalSuraksha
-                                ? 'Proponent Age'
-                                : 'Entry Age (Next Bday)',
-                            helperText: '${cfg.minEntryAge}-${cfg.maxEntryAge} yrs',
-                            border: const OutlineInputBorder(),
-                          ),
-                          onChanged: (_) => setState(() {}),
-                        ),
-                      ),
-                      if (_policyType == PolicyType.yugalSuraksha) ...[
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: TextField(
-                            controller: _spouseAgeController,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                            decoration: InputDecoration(
-                              labelText: 'Spouse Age',
-                              helperText: () {
-                                final eq = _tryYugalEffectiveAge(
-                                  _parsedAge(),
-                                  _parsedSpouseAge(),
-                                );
-                                return eq == null ? 'Diff max 30 yrs' : 'Eq. Age: $eq';
-                              }(),
-                              border: const OutlineInputBorder(),
-                            ),
-                            onChanged: (_) => setState(() {}),
-                          ),
-                        ),
-                      ],
-                    ],
+                  AgeOrDobInput(
+                    initialAge: 30,
+                    ageLabel: _policyType == PolicyType.yugalSuraksha
+                        ? 'Proponent Age (Next Bday)'
+                        : 'Entry Age (Next Bday)',
+                    ageHelperText: '${cfg.minEntryAge}-${cfg.maxEntryAge} yrs',
+                    onEffectiveAgeChanged: (age) => setState(() {
+                      _effectiveAge = age;
+                    }),
                   ),
+                  if (_policyType == PolicyType.yugalSuraksha) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _spouseAgeController,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: InputDecoration(
+                        labelText: 'Spouse Age',
+                        helperText: () {
+                          final eq = _tryYugalEffectiveAge(
+                            _parsedAge(),
+                            _parsedSpouseAge(),
+                          );
+                          return eq == null ? 'Diff max 30 yrs' : 'Eq. Age: $eq';
+                        }(),
+                        border: const OutlineInputBorder(),
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   if (validOptions.isNotEmpty)
                     DropdownButtonFormField<int>(

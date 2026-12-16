@@ -13,12 +13,15 @@ class RateSyncService {
     required this._prefs,
     AssetBundle? bundle,
     http.Client? httpClient,
+    DateTime Function()? clock,
   })  : _bundle = bundle ?? rootBundle,
-        _httpClient = httpClient ?? http.Client();
+        _httpClient = httpClient ?? http.Client(),
+        _clock = clock ?? DateTime.now;
 
   static const String _ratesJsonKey = 'bpm_rates_json_v1';
   static const String _githubUrlKey = 'bpm_rates_github_url_v1';
   static const String _lastSyncedIsoKey = 'bpm_rates_last_synced_iso_v1';
+  static const String _lastSyncedQuarterKey = 'bpm_rates_last_synced_quarter_v1';
   static const String _isModifiedKey = 'bpm_rates_is_modified_v1';
 
   static const String bundledAssetPath = 'assets/data/rates.json';
@@ -28,8 +31,16 @@ class RateSyncService {
   final SharedPreferences _prefs;
   final AssetBundle _bundle;
   final http.Client _httpClient;
+  final DateTime Function() _clock;
 
   SharedPreferences get prefs => _prefs;
+
+  /// Returns the calendar quarter string (`YYYY-Q1`..`YYYY-Q4`) for [date]:
+  /// Q1: Jan–Mar, Q2: Apr–Jun, Q3: Jul–Sep, Q4: Oct–Dec.
+  static String calendarQuarterFor(DateTime date) {
+    final quarter = ((date.month - 1) ~/ 3) + 1;
+    return '${date.year}-Q$quarter';
+  }
 
   /// Ensures local storage has a valid rates payload on first launch.
   Future<RatesConfig> initialize() async {
@@ -68,6 +79,7 @@ class RateSyncService {
     final parsed = RatesConfig.parseAndValidate(raw);
     await _prefs.setString(_ratesJsonKey, raw);
     await _prefs.setBool(_isModifiedKey, false);
+    await _prefs.remove(_lastSyncedQuarterKey);
     return parsed;
   }
 
@@ -95,6 +107,35 @@ class RateSyncService {
     final iso = _prefs.getString(_lastSyncedIsoKey);
     if (iso == null || iso.isEmpty) return null;
     return DateTime.tryParse(iso);
+  }
+
+  /// Returns the explicitly recorded calendar quarter of the last sync, if any.
+  String? getLastSyncedQuarter() {
+    final q = (_prefs.getString(_lastSyncedQuarterKey) ?? '').trim();
+    return q.isEmpty ? null : q;
+  }
+
+  /// Returns the effective calendar quarter of active rates (last synced quarter,
+  /// or inferred from local `last_verified_date` before the first online sync).
+  String? effectiveRatesQuarter() {
+    final syncedQuarter = getLastSyncedQuarter();
+    if (syncedQuarter != null) return syncedQuarter;
+    try {
+      final local = loadLocalRates();
+      final verified = DateTime.tryParse(local.lastVerifiedDate);
+      if (verified != null) {
+        return calendarQuarterFor(verified);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// True when the current calendar quarter differs from the last synced quarter.
+  bool needsQuarterlyRefresh({DateTime? now}) {
+    final currentQuarter = calendarQuarterFor(now ?? _clock());
+    final effectiveQuarter = effectiveRatesQuarter();
+    if (effectiveQuarter == null) return true;
+    return effectiveQuarter != currentQuarter;
   }
 
   bool isLocallyModified() => _prefs.getBool(_isModifiedKey) ?? false;
@@ -127,17 +168,20 @@ class RateSyncService {
     return RatesConfig.parseAndValidate(response.body);
   }
 
-  /// Fetches remote `rates.json`, validates schema, saves locally, and updates timestamp.
+  /// Fetches remote `rates.json`, validates schema, saves locally, and updates timestamp & quarter.
   Future<RatesConfig> syncFromGithub({
     String? url,
     Duration timeout = const Duration(seconds: 15),
+    DateTime? now,
   }) async {
     final rawTarget = (url ?? '').trim();
     final target = rawTarget.isEmpty ? getGithubUrl() : rawTarget;
     final validated = await _fetchAndValidate(target, timeout: timeout);
+    final syncTime = now ?? _clock();
     await _prefs.setString(_ratesJsonKey, validated.toJsonString());
     await setGithubUrl(target);
-    await _prefs.setString(_lastSyncedIsoKey, DateTime.now().toIso8601String());
+    await _prefs.setString(_lastSyncedIsoKey, syncTime.toIso8601String());
+    await _prefs.setString(_lastSyncedQuarterKey, calendarQuarterFor(syncTime));
     await _prefs.setBool(_isModifiedKey, false);
     return validated;
   }
@@ -145,12 +189,24 @@ class RateSyncService {
   /// Silent background startup check (4s timeout); saves and returns config only if newer.
   Future<RatesConfig?> tryAutoSyncOnStartup({
     Duration timeout = const Duration(seconds: 4),
+    DateTime? now,
   }) async {
     try {
       final local = loadLocalRates();
       final remote = await _fetchAndValidate(getGithubUrl(), timeout: timeout);
-      await _prefs.setString(_lastSyncedIsoKey, DateTime.now().toIso8601String());
-      if (!isRemoteNewer(remote, local)) {
+      final syncTime = now ?? _clock();
+      final currentQuarter = calendarQuarterFor(syncTime);
+      await _prefs.setString(_lastSyncedIsoKey, syncTime.toIso8601String());
+
+      final newer = isRemoteNewer(remote, local);
+      final remoteVerified = DateTime.tryParse(remote.lastVerifiedDate);
+      final remoteInCurrentQuarter =
+          remoteVerified != null && calendarQuarterFor(remoteVerified) == currentQuarter;
+
+      if (newer || remoteInCurrentQuarter) {
+        await _prefs.setString(_lastSyncedQuarterKey, currentQuarter);
+      }
+      if (!newer) {
         return null;
       }
       await _prefs.setString(_ratesJsonKey, remote.toJsonString());
