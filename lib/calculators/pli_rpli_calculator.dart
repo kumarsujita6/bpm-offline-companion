@@ -48,6 +48,7 @@ class PliRpliResult {
     required this.estimatedAccruedBonus,
     required this.terminalBonus,
     required this.totalEstimatedMaturityValue,
+    this.isCalculatedViaModalRebate = false,
     this.survivalSchedule = const [],
   });
 
@@ -76,6 +77,7 @@ class PliRpliResult {
   final double estimatedAccruedBonus;
   final double terminalBonus;
   final double totalEstimatedMaturityValue;
+  final bool isCalculatedViaModalRebate;
   final List<List<String>> survivalSchedule;
 
   CalculationSummary toSummary() {
@@ -83,6 +85,8 @@ class PliRpliResult {
     final isWla = input.policyType == PolicyType.suraksha ||
         input.policyType == PolicyType.gramSuraksha;
     final notesEn = <String>[
+      if (isCalculatedViaModalRebate)
+        'Calculated via standard modal rebate (from official Monthly rate: Q = M×3, HY = M×6×0.99, Y = M×12×0.98).',
       'Bonus rate ₹${bonusRatePer1000.toStringAsFixed(0)} per ₹1,000 SA/year is indicative based on latest declared valuation.',
       if (gstYear1Percent == 0 && gstYear2PlusPercent == 0)
         'GST is 0% (Exempt w.e.f. 22-09-2025 per MoF Notification 16/2025-CT(R)).',
@@ -92,6 +96,8 @@ class PliRpliResult {
         'Includes indicative Terminal Bonus of ${formatInr(terminalBonus)} (₹20 per ₹10,000 SA, max ₹1,000 for term ≥ 20 yrs).',
     ];
     final notesOr = <String>[
+      if (isCalculatedViaModalRebate)
+        'ମାନକ ମୋଡାଲ୍ ରିହାତି ସୂତ୍ର ଦ୍ୱାରା ଗଣନା କରାଯାଇଛି (Calculated via standard modal rebate)।',
       'ବୋନସ୍ ଦର ₹${bonusRatePer1000.toStringAsFixed(0)} ପ୍ରତି ₹୧,୦୦୦ ବୀମା ରାଶି/ବର୍ଷ (ସରକାରୀ ଘୋଷଣା ଆଧାରିତ)।',
       if (gstYear1Percent == 0 && gstYear2PlusPercent == 0)
         '୨୨-୦୯-୨୦୨୫ ରୁ PLI/RPLI ପ୍ରିମିୟମ୍ ଉପରେ GST 0% (ଛାଡ଼)।',
@@ -118,8 +124,12 @@ class PliRpliResult {
       tenureDisplayOr: '$premiumPayingYears ବର୍ଷ ଦେୟ / $bonusAccrualYears ବର୍ଷ ଅବଧି',
       breakdownRows: [
         BreakdownRow(
-          labelEn: 'Tabular Rate (per ₹1,000 SA)',
-          labelOr: 'ସାରଣୀ ଦର (ପ୍ରତି ₹୧,୦୦୦)',
+          labelEn: isCalculatedViaModalRebate
+              ? 'Derived Modal Rate (per ₹1,000 SA)'
+              : 'Tabular Rate (per ₹1,000 SA)',
+          labelOr: isCalculatedViaModalRebate
+              ? 'ମୋଡାଲ୍ ଦର (ପ୍ରତି ₹୧,୦୦୦)'
+              : 'ସାରଣୀ ଦର (ପ୍ରତି ₹୧,୦୦୦)',
           value: '₹${ratePer1000.toStringAsFixed(2)}',
         ),
         BreakdownRow(
@@ -263,46 +273,69 @@ class PliRpliCalculator {
         throw StateError('Unsupported term mode: ${policyConfig.termMode}');
     }
 
+    final monthlyTable = policyConfig.tables[PaymentMode.monthly];
+    final hasMonthlyFallback = monthlyTable != null &&
+        monthlyTable.isAvailable &&
+        monthlyTable.lookupRatePer1000(effectiveAge, input.selectedOption) != null;
+
     final availableModes = policyConfig.tables.entries
-        .where((e) => e.value.isAvailable)
+        .where(
+          (e) =>
+              (e.value.isAvailable &&
+                  e.value.lookupRatePer1000(effectiveAge, input.selectedOption) !=
+                      null) ||
+              (hasMonthlyFallback && e.key != PaymentMode.monthly),
+        )
         .map((e) => e.key)
         .toList();
 
     final modeTable = policyConfig.tables[input.paymentMode]!;
-    if (!modeTable.isAvailable) {
-      return _unavailableResult(
-        input: input,
-        effectiveAge: effectiveAge,
-        premiumPayingYears: premiumPayingYears,
-        bonusAccrualYears: bonusAccrualYears,
-        bonusRate: bonusRate,
-        availableModes: availableModes,
-        reasonEn:
-            'Official ${input.paymentMode.labelEn} premium table (${modeTable.expectedDocument ?? 'missing PDF'}) is not yet loaded. Available modes: ${availableModes.map((m) => m.labelEn).join(', ')}.',
-        reasonOr:
-            '${input.paymentMode.labelOr} ପ୍ରିମିୟମ୍ ସାରଣୀ ଉପଲବ୍ଧ ନାହିଁ। ଉପଲବ୍ଧ ମୋଡ୍: ${availableModes.map((m) => m.labelOr).join(', ')}।',
-      );
-    }
-
-    final ratePer1000 = modeTable.lookupRatePer1000(effectiveAge, input.selectedOption);
-    if (ratePer1000 == null) {
-      return _unavailableResult(
-        input: input,
-        effectiveAge: effectiveAge,
-        premiumPayingYears: premiumPayingYears,
-        bonusAccrualYears: bonusAccrualYears,
-        bonusRate: bonusRate,
-        availableModes: availableModes,
-        reasonEn:
-            'No tabular rate found for age $effectiveAge and option ${input.selectedOption} in official PDF. ${policyConfig.note ?? ''}',
-        reasonOr:
-            'ବୟସ $effectiveAge ଏବଂ ବିକଳ୍ପ ${input.selectedOption} ପାଇଁ ସରକାରୀ ସାରଣୀରେ ଦର ନାହିଁ।',
-      );
-    }
+    final double? tabularRate = modeTable.isAvailable
+        ? modeTable.lookupRatePer1000(effectiveAge, input.selectedOption)
+        : null;
+    final double? monthlyRate =
+        (monthlyTable != null && monthlyTable.isAvailable)
+            ? monthlyTable.lookupRatePer1000(effectiveAge, input.selectedOption)
+            : null;
 
     final unitsOf1000 = input.sumAssured / 1000.0;
-    final basePremium = unitsOf1000 * ratePer1000;
     final monthsInMode = input.paymentMode.monthsPerInstallment;
+    final bool isCalculatedViaModalRebate;
+    final double ratePer1000;
+    final double basePremium;
+
+    if (tabularRate != null) {
+      isCalculatedViaModalRebate = false;
+      ratePer1000 = tabularRate;
+      basePremium = unitsOf1000 * ratePer1000;
+    } else if (input.paymentMode != PaymentMode.monthly && monthlyRate != null) {
+      isCalculatedViaModalRebate = true;
+      final modalFactor = switch (input.paymentMode) {
+        PaymentMode.monthly => 1.0,
+        PaymentMode.quarterly => 1.0,
+        PaymentMode.halfYearly => 0.99,
+        PaymentMode.yearly => 0.98,
+      };
+      ratePer1000 =
+          double.parse((monthlyRate * monthsInMode * modalFactor).toStringAsFixed(2));
+      basePremium =
+          (unitsOf1000 * monthlyRate * monthsInMode * modalFactor).roundToDouble();
+    } else {
+      return _unavailableResult(
+        input: input,
+        effectiveAge: effectiveAge,
+        premiumPayingYears: premiumPayingYears,
+        bonusAccrualYears: bonusAccrualYears,
+        bonusRate: bonusRate,
+        availableModes: availableModes,
+        reasonEn: !modeTable.isAvailable
+            ? 'Official ${input.paymentMode.labelEn} premium table (${modeTable.expectedDocument ?? 'missing PDF'}) is not yet loaded. Available modes: ${availableModes.map((m) => m.labelEn).join(', ')}.'
+            : 'No tabular rate found for age $effectiveAge and option ${input.selectedOption} in official PDF. ${policyConfig.note ?? ''}',
+        reasonOr: !modeTable.isAvailable
+            ? '${input.paymentMode.labelOr} ପ୍ରିମିୟମ୍ ସାରଣୀ ଉପଲବ୍ଧ ନାହିଁ। ଉପଲବ୍ଧ ମୋଡ୍: ${availableModes.map((m) => m.labelOr).join(', ')}।'
+            : 'ବୟସ $effectiveAge ଏବଂ ବିକଳ୍ପ ${input.selectedOption} ପାଇଁ ସରକାରୀ ସାରଣୀରେ ଦର ନାହିଁ।',
+      );
+    }
 
     final double highSaRebate;
     if (input.policyType == PolicyType.yugalSuraksha) {
@@ -319,25 +352,27 @@ class PliRpliCalculator {
           (input.sumAssured ~/ 20000) * rules.standardHighSaRebatePer20kMonthly * monthsInMode;
     }
 
-    // Show implicit modal savings compared to monthly mode when both tables exist.
+    // Show implicit modal savings compared to monthly mode when monthly table exists.
     double modalRebateSavings = 0.0;
-    if (input.paymentMode != PaymentMode.monthly) {
-      final monthlyTable = policyConfig.tables[PaymentMode.monthly];
-      final monthlyRate = monthlyTable?.lookupRatePer1000(effectiveAge, input.selectedOption);
-      if (monthlyRate != null) {
-        final monthlyEquivalent = unitsOf1000 * monthlyRate * monthsInMode;
-        modalRebateSavings = math.max(0.0, monthlyEquivalent - basePremium);
-      }
+    if (input.paymentMode != PaymentMode.monthly && monthlyRate != null) {
+      final monthlyEquivalent = unitsOf1000 * monthlyRate * monthsInMode;
+      modalRebateSavings = math.max(0.0, monthlyEquivalent - basePremium);
     }
 
-    // Per India Post table note: net premium rounded off to next rupee.
+    // Per India Post table note: net premium rounded off to next rupee (nearest rupee for modal fallback).
     final rawAfterRebate = math.max(0.0, basePremium - highSaRebate);
-    final taxablePremium = rawAfterRebate.ceilToDouble();
+    final taxablePremium = isCalculatedViaModalRebate
+        ? rawAfterRebate.roundToDouble()
+        : rawAfterRebate.ceilToDouble();
 
     final gst1 = taxablePremium * (rules.year1GstPercent / 100.0);
     final gst2 = taxablePremium * (rules.year2PlusGstPercent / 100.0);
-    final netYr1 = (taxablePremium + gst1).ceilToDouble();
-    final netYr2Plus = (taxablePremium + gst2).ceilToDouble();
+    final netYr1 = isCalculatedViaModalRebate
+        ? (taxablePremium + gst1).roundToDouble()
+        : (taxablePremium + gst1).ceilToDouble();
+    final netYr2Plus = isCalculatedViaModalRebate
+        ? (taxablePremium + gst2).roundToDouble()
+        : (taxablePremium + gst2).ceilToDouble();
 
     final perYear = input.paymentMode.installmentsPerYear;
     final totalPaid =
@@ -396,6 +431,7 @@ class PliRpliCalculator {
       estimatedAccruedBonus: accruedBonus,
       terminalBonus: terminalBonus,
       totalEstimatedMaturityValue: totalMaturity,
+      isCalculatedViaModalRebate: isCalculatedViaModalRebate,
       survivalSchedule: survivalRows,
     );
   }

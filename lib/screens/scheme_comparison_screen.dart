@@ -25,6 +25,8 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
   late final TextEditingController _budgetCtrl;
   late final TextEditingController _lumpSumCtrl;
 
+  String _planCategory = 'RPLI';
+  PaymentMode _paymentMode = PaymentMode.monthly;
   int? _effectiveAge = 30;
   TermFilter _termFilter = TermFilter.all;
 
@@ -32,7 +34,7 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
-    _budgetCtrl = TextEditingController(text: '1000');
+    _budgetCtrl = TextEditingController(text: _defaultBudgetFor(_paymentMode));
     _lumpSumCtrl = TextEditingController(text: '100000');
   }
 
@@ -42,6 +44,36 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
     _budgetCtrl.dispose();
     _lumpSumCtrl.dispose();
     super.dispose();
+  }
+
+  static String _defaultBudgetFor(PaymentMode mode) {
+    return switch (mode) {
+      PaymentMode.monthly => '1000',
+      PaymentMode.quarterly => '5000',
+      PaymentMode.halfYearly => '10000',
+      PaymentMode.yearly => '20000',
+    };
+  }
+
+  static List<int> _quickChipsFor(PaymentMode mode) {
+    return switch (mode) {
+      PaymentMode.monthly => const [500, 1000, 2000, 5000],
+      PaymentMode.quarterly => const [2000, 3000, 5000, 10000],
+      PaymentMode.halfYearly => const [5000, 10000, 15000, 25000],
+      PaymentMode.yearly => const [10000, 20000, 50000, 100000],
+    };
+  }
+
+  void _onPaymentModeChanged(PaymentMode next) {
+    if (next == _paymentMode) return;
+    HapticFeedback.selectionClick();
+    final prevDefault = _defaultBudgetFor(_paymentMode);
+    setState(() {
+      if (_budgetCtrl.text.trim() == prevDefault) {
+        _budgetCtrl.text = _defaultBudgetFor(next);
+      }
+      _paymentMode = next;
+    });
   }
 
   double? _parsedBudget() {
@@ -54,17 +86,18 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
     return (v != null && v > 0) ? v : null;
   }
 
-  Future<void> _shareMonthly(
+  Future<void> _sharePlanFinder(
     PlanFinderCalculator calc,
     MonthlyBudgetFinderResult res,
     List<MatchedRpliOption> filtered,
   ) async {
     HapticFeedback.selectionClick();
-    final text = calc.buildMonthlyFinderShareText(res, optionsOverride: filtered);
+    final text = calc.buildPlanFinderShareText(res, optionsOverride: filtered);
     await SharePlus.instance.share(
       ShareParams(
         text: text,
-        subject: 'India Post Plan Finder (${formatInr(res.monthlyBudget)}/mo)',
+        subject:
+            'India Post Plan Finder (${formatInr(res.budget)} / ${res.paymentMode.labelEn})',
       ),
     );
   }
@@ -98,7 +131,7 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
           unselectedLabelColor: cs.onSurfaceVariant,
           labelStyle: const TextStyle(fontWeight: FontWeight.w800),
           tabs: const [
-            Tab(text: 'Monthly Budget Finder'),
+            Tab(text: 'Smart Plan Finder'),
             Tab(text: 'Lump Sum Comparison'),
           ],
         ),
@@ -106,26 +139,29 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
       body: TabBarView(
         controller: _tabController,
         children: [
-          _buildMonthlyFinderTab(context),
+          _buildPlanFinderTab(context),
           _buildLumpSumTab(context),
         ],
       ),
     );
   }
 
-  Widget _buildMonthlyFinderTab(BuildContext context) {
+  Widget _buildPlanFinderTab(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final calc = PlanFinderCalculator(widget.ratesConfig);
     final budget = _parsedBudget();
     final age = _effectiveAge;
+    final quickChips = _quickChipsFor(_paymentMode);
 
     MonthlyBudgetFinderResult? finderResult;
     List<MatchedRpliOption> filteredOptions = const [];
     if (budget != null && age != null && age > 0) {
-      finderResult = calc.findMonthlyOptions(
+      finderResult = calc.findPlanOptions(
         entryAge: age,
-        monthlyBudget: budget,
+        budget: budget,
+        paymentMode: _paymentMode,
+        category: _planCategory,
       );
       filteredOptions = finderResult.options
           .where((o) => _termFilter.matches(o.termYears))
@@ -144,6 +180,18 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'RPLI', label: Text('RPLI (Rural)')),
+                    ButtonSegment(value: 'PLI', label: Text('PLI (Govt)')),
+                  ],
+                  selected: {_planCategory},
+                  onSelectionChanged: (v) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _planCategory = v.first);
+                  },
+                ),
+                const SizedBox(height: 14),
                 Text(
                   'Customer Profile & Budget',
                   style: theme.textTheme.titleMedium?.copyWith(
@@ -154,19 +202,45 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
                 AgeOrDobInput(
                   initialAge: 30,
                   ageLabel: 'Customer Age (Next Bday)',
-                  ageHelperText: 'RPLI eligible ages: 19–55 yrs',
+                  ageHelperText: '$_planCategory eligible ages: 19–55 yrs',
                   onEffectiveAgeChanged: (nextAge) =>
                       setState(() => _effectiveAge = nextAge),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Payment Frequency',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: PaymentMode.values.map((mode) {
+                    final selected = mode == _paymentMode;
+                    return ChoiceChip(
+                      label: Text(
+                        mode.labelEn,
+                        style: TextStyle(
+                          fontWeight:
+                              selected ? FontWeight.w800 : FontWeight.w600,
+                        ),
+                      ),
+                      selected: selected,
+                      onSelected: (_) => _onPaymentModeChanged(mode),
+                    );
+                  }).toList(),
                 ),
                 const SizedBox(height: 14),
                 TextField(
                   controller: _budgetCtrl,
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(
-                    labelText: 'Monthly Budget (₹)',
+                  decoration: InputDecoration(
+                    labelText: '${_paymentMode.labelEn} Budget (₹)',
                     prefixText: '₹ ',
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
                   ),
                   onChanged: (_) => setState(() {}),
                 ),
@@ -174,7 +248,7 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,
-                  children: const [500, 1000, 1500, 2000, 3000, 5000]
+                  children: quickChips
                       .map(
                         (amt) => ActionChip(
                           label: Text(formatInr(amt)),
@@ -225,10 +299,12 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
         ),
         const SizedBox(height: 14),
         if (budget == null)
-          const Card(
+          Card(
             child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('Enter a monthly budget above ₹0 to find plans.'),
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                'Enter a ${_paymentMode.labelEn.toLowerCase()} budget above ₹0 to find plans.',
+              ),
             ),
           )
         else if (age == null || age <= 0)
@@ -239,13 +315,13 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
             ),
           )
         else if (finderResult != null) ...[
-          _PinnedRdBaselineCard(rd: finderResult.rdBaseline),
+          _PinnedRdBaselineCard(result: finderResult),
           const SizedBox(height: 16),
           Row(
             children: [
               Expanded(
                 child: Text(
-                  'Auto-Matched RPLI Options (${filteredOptions.length})',
+                  'Auto-Matched $_planCategory Options (${filteredOptions.length})',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),
@@ -254,7 +330,7 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
               const SizedBox(width: 8),
               FilledButton.icon(
                 onPressed: () =>
-                    _shareMonthly(calc, finderResult!, filteredOptions),
+                    _sharePlanFinder(calc, finderResult!, filteredOptions),
                 style: FilledButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                 ),
@@ -274,7 +350,9 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'RPLI plans require Age Next Birthday between 19 and 55 yrs (Gram Sumangal: 19–40 yrs). 5-Yr Post Office RD remains available at any age.',
+                        _planCategory == 'PLI'
+                            ? 'PLI plans require Age Next Birthday between 19 and 55 yrs (Sumangal: 19–45 yrs). 5-Yr Post Office RD remains available at any age.'
+                            : 'RPLI plans require Age Next Birthday between 19 and 55 yrs (Gram Sumangal: 19–40 yrs). 5-Yr Post Office RD remains available at any age.',
                         style: theme.textTheme.bodyMedium,
                       ),
                     ),
@@ -287,7 +365,7 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(
-                  'No RPLI plans match "${_termFilter.label}" for Age $age. Try selecting All Terms.',
+                  'No $_planCategory plans match "${_termFilter.label}" for Age $age. Try selecting All Terms.',
                   style: theme.textTheme.bodyMedium,
                 ),
               ),
@@ -300,7 +378,7 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
           const SizedBox(height: 16),
           OutlinedButton.icon(
             onPressed: () =>
-                _shareMonthly(calc, finderResult!, filteredOptions),
+                _sharePlanFinder(calc, finderResult!, filteredOptions),
             icon: const Icon(Icons.share),
             label: const Text('Share on WhatsApp'),
           ),
@@ -410,14 +488,24 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
 }
 
 class _PinnedRdBaselineCard extends StatelessWidget {
-  const _PinnedRdBaselineCard({required this.rd});
+  const _PinnedRdBaselineCard({required this.result});
 
-  final RdResult rd;
+  final MonthlyBudgetFinderResult result;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final rd = result.rdBaseline;
+    final isEquivalent = result.isRdMonthlyEquivalent;
+
+    final title = isEquivalent
+        ? '5-Yr RD Equivalent (~${formatInr(rd.monthlyDeposit)}/mo — RD requires monthly deposits)'
+        : '5-Year Post Office RD (Baseline)';
+
+    final subtitle = isEquivalent
+        ? 'From ${formatInr(result.budget)} ${result.paymentMode.labelEn} • 60 Months • ${rd.interestRate.toStringAsFixed(1)}% p.a.'
+        : '${formatInr(rd.monthlyDeposit)}/mo • 60 Months • ${rd.interestRate.toStringAsFixed(1)}% p.a.';
 
     return Card(
       shape: RoundedRectangleBorder(
@@ -445,13 +533,14 @@ class _PinnedRdBaselineCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '5-Year Post Office RD (Baseline)',
+                        title,
                         style: theme.textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w800,
                         ),
                       ),
+                      const SizedBox(height: 2),
                       Text(
-                        '${formatInr(rd.monthlyDeposit)}/mo • 60 Months • ${rd.interestRate.toStringAsFixed(1)}% p.a.',
+                        subtitle,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: cs.onSurfaceVariant,
                         ),
@@ -515,6 +604,7 @@ class _MatchedRpliCard extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final beatsBg = isDark ? const Color(0xFF10331D) : const Color(0xFFE8F5E9);
     final beatsFg = isDark ? const Color(0xFF69F0AE) : const Color(0xFF1B5E20);
+    final modeLabel = option.paymentMode.labelEn;
 
     return Card(
       child: Padding(
@@ -607,8 +697,8 @@ class _MatchedRpliCard extends StatelessWidget {
                 ),
                 Expanded(
                   child: _MetricTile(
-                    label: 'Monthly Premium',
-                    value: '${formatInr(option.exactMonthlyPremium)}/mo',
+                    label: '$modeLabel Premium',
+                    value: '${formatInr(option.exactPeriodicPremium)} / $modeLabel',
                     subtext: option.budgetDiffLabel,
                   ),
                 ),
@@ -634,6 +724,16 @@ class _MatchedRpliCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (option.isCalculatedViaModalRebate) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Calculated via standard modal rebate',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
             if (option.survivalSchedule.isNotEmpty) ...[
               const SizedBox(height: 10),
               Wrap(

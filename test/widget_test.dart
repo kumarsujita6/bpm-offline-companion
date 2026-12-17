@@ -67,7 +67,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('BPM Companion'), findsOneWidget);
+    expect(find.text('Post Office Companion'), findsOneWidget);
     expect(find.text('Q3 FY 2026-27 • Offline'), findsOneWidget);
     expect(find.text('Small Savings Calculators'), findsOneWidget);
     expect(find.text('Plan Finder & Compare'), findsOneWidget);
@@ -239,7 +239,7 @@ void main() {
       scrollable: scrollable,
     );
     expect(find.text('About & App Updates'), findsOneWidget);
-    expect(find.text('v1.4.0'), findsOneWidget);
+    expect(find.text('v1.4.1'), findsOneWidget);
     expect(find.text('Check for Updates'), findsOneWidget);
   });
 

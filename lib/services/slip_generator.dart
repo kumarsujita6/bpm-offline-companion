@@ -47,7 +47,7 @@ class SlipGenerator {
     final buf = StringBuffer();
     final header = isOdia
         ? 'INDIA POST • ଡାକ ବିଭାଗ (ଅନୁମାନିତ ହିସାବ)'
-        : 'INDIA POST • BPM Offline Companion';
+        : 'INDIA POST • ${AppInfo.appName}';
     buf.writeln(header);
     buf.writeln(isOdia ? summary.titleOr : summary.titleEn);
     buf.writeln(isOdia ? summary.subtitleOr : summary.subtitleEn);

@@ -65,10 +65,17 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
 
     return cfg.options.where((opt) {
       if (cfg.termMode == 'maturity_age' || cfg.termMode == 'ceasing_age') {
-        return opt - age >= 5;
+        if (opt - age < 5) return false;
+      } else if (cfg.maxMaturityAge != null && effectiveAge != null) {
+        if (effectiveAge + opt > cfg.maxMaturityAge!) return false;
       }
-      if (cfg.maxMaturityAge != null && effectiveAge != null) {
-        return effectiveAge + opt <= cfg.maxMaturityAge!;
+      if (effectiveAge != null &&
+          effectiveAge >= cfg.minEntryAge &&
+          effectiveAge <= cfg.maxEntryAge) {
+        final hasTarget = cfg.tables[_paymentMode]?.lookupRatePer1000(effectiveAge, opt) != null;
+        final hasMonthly =
+            cfg.tables[PaymentMode.monthly]?.lookupRatePer1000(effectiveAge, opt) != null;
+        if (!hasTarget && !hasMonthly) return false;
       }
       return true;
     }).toList();
@@ -98,8 +105,10 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
       _saController.text = '100000';
     }
 
-    // Prefer a verified payment mode automatically when switching policy.
-    if (!(cfg.tables[_paymentMode]?.isAvailable ?? false)) {
+    // Only switch away if neither the selected mode nor Monthly fallback exists.
+    final hasSelected = cfg.tables[_paymentMode]?.isAvailable ?? false;
+    final hasMonthly = cfg.tables[PaymentMode.monthly]?.isAvailable ?? false;
+    if (!hasSelected && !hasMonthly) {
       final firstVerified = PaymentMode.values.firstWhere(
         (m) => cfg.tables[m]?.isAvailable ?? false,
         orElse: () => PaymentMode.monthly,
@@ -328,12 +337,19 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
                     runSpacing: 8,
                     children: PaymentMode.values.map((m) {
                       final hasTable = cfg.tables[m]?.isAvailable ?? false;
+                      final hasMonthlyFallback =
+                          m != PaymentMode.monthly &&
+                          (cfg.tables[PaymentMode.monthly]?.isAvailable ?? false);
                       final selected = m == _paymentMode;
                       return ChoiceChip(
                         avatar: Icon(
-                          hasTable ? Icons.check_circle_outline : Icons.warning_amber_rounded,
+                          hasTable
+                              ? Icons.check_circle_outline
+                              : hasMonthlyFallback
+                                  ? Icons.calculate_outlined
+                                  : Icons.warning_amber_rounded,
                           size: 16,
-                          color: hasTable ? null : cs.error,
+                          color: (hasTable || hasMonthlyFallback) ? null : cs.error,
                         ),
                         label: Text(m.labelEn),
                         selected: selected,
@@ -410,11 +426,41 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
                 ),
               ),
             )
-          else if (result != null)
+          else if (result != null) ...[
+            if (result.isCalculatedViaModalRebate) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: cs.secondaryContainer.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.info_outline,
+                      size: 16,
+                      color: cs.onSecondaryContainer,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Calculated via standard modal rebate',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: cs.onSecondaryContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             CustomerSummaryCard(
               summary: result.toSummary(),
               quarterLabel: widget.ratesConfig.quarterLabel,
             ),
+          ],
         ],
       ),
     );

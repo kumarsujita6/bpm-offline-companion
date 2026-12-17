@@ -268,7 +268,7 @@ void main() {
       expect(res.estimatedAccruedBonus, 22500.0); // 50 * 45 * 10
     });
 
-    test('PLI Yugal Suraksha computes equivalent age from Schedule and never invents missing mode rates', () {
+    test('PLI Yugal Suraksha computes equivalent age from Schedule and uses modal rebate safeguard when modal table is missing', () {
       final calc = PliRpliCalculator(config);
       expect(calc.computeYugalEquivalentAge(30, 21), 26); // diff 9 => +5 to 21
 
@@ -286,7 +286,8 @@ void main() {
       expect(valid.effectiveAge, 26);
       expect(valid.highSaRebate, 7.0); // Rs 1 at 40k + Rs 6 for 60k excess
 
-      final missingQuarterly = calc.calculate(
+      // PLI Suraksha lacks official Quarterly table, so modal rebate fallback computes Q = M * 3.
+      final surakshaQuarterly = calc.calculate(
         const PliRpliInput(
           policyType: PolicyType.suraksha,
           entryAge: 30,
@@ -295,8 +296,14 @@ void main() {
           paymentMode: PaymentMode.quarterly,
         ),
       );
-      expect(missingQuarterly.isAvailable, isFalse);
-      expect(missingQuarterly.availableModes, [PaymentMode.monthly]);
+      expect(surakshaQuarterly.isAvailable, isTrue);
+      expect(surakshaQuarterly.isCalculatedViaModalRebate, isTrue);
+      expect(surakshaQuarterly.basePremium, 600.0); // 100 * 2.0 * 3
+      expect(surakshaQuarterly.netPayableYear1, 585.0); // 600 - 15 high SA rebate
+      expect(
+        surakshaQuarterly.toSummary().notesEn.join(' '),
+        contains('Calculated via standard modal rebate'),
+      );
     });
 
     test('SlipGenerator creates valid offline English and Odia PDF bytes and text slips', () async {
@@ -314,9 +321,9 @@ void main() {
         quarterLabel: config.quarterLabel,
       );
       expect(textEn, contains('₹71,366'));
-      expect(textEn, contains('Prepared via BPM Offline Companion | Ghodapalan BO, KabiSuryanagar SO'));
+      expect(textEn, contains('Prepared via Post Office Companion | Ghodapalan BO, KabiSuryanagar SO'));
       expect(textOr, contains('୫-ବର୍ଷୀୟ ରେକରିଂ ଡିପୋଜିଟ୍'));
-      expect(textOr, contains('Prepared via BPM Offline Companion | Ghodapalan BO, KabiSuryanagar SO'));
+      expect(textOr, contains('Prepared via Post Office Companion | Ghodapalan BO, KabiSuryanagar SO'));
 
       final pdfEn = await SlipGenerator.buildPdfBytes(
         summary,

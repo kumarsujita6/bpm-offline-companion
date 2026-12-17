@@ -200,7 +200,7 @@ class _BpmOfflineCompanionAppState extends State<BpmOfflineCompanionApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'BPM Offline Companion',
+      title: 'Post Office Companion',
       scaffoldMessengerKey: _scaffoldMessengerKey,
       debugShowCheckedModeBanner: false,
       themeMode: _isDarkMode ? ThemeMode.dark : ThemeMode.light,

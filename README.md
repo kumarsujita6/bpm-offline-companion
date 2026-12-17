@@ -1,4 +1,4 @@
-# BPM Offline Companion
+# Post Office Companion
 
 100% offline-first Android companion app (`com.indiapost.bpmhelper`) built with Flutter for India Post **Gramin Dak Sevak Branch Postmasters (GDS BPMs)** operating in remote areas with poor network connectivity.
 
@@ -28,7 +28,7 @@
   - Official A4 portrait PDF export (`TD_Incentive_Bill_<Month>_<Year>.pdf`) with certifications, SPM/BPM signature blocks, and circular B.O. Date Stamp placeholder
 
 ## Automated APK Releases
-Pushing any `v*` tag (e.g., `v1.1.0`) or triggering **Actions → Build and Release Android APK** builds and attaches `BPM-Offline-Companion-<version>.apk` via `.github/workflows/release-apk.yml`.
+Pushing any `v*` tag (e.g., `v1.4.1`) or triggering **Actions → Build and Release Android APK** builds and attaches `Post-Office-Companion-<version>-arm64.apk` via `.github/workflows/release-apk.yml`.
 
 ---
 

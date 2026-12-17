@@ -1,0 +1,44 @@
+name: Quarterly Interest Rate Check
+
+on:
+  schedule:
+    # 1st and 2nd of Jan, Apr, Jul, Oct at 04:00 UTC (09:30 IST)
+    - cron: '0 4 1,2 1,4,7,10 *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check-rates:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check India Post Small Savings rates
+        id: check
+        run: python scripts/check_rates.py
+
+      - name: Create Pull Request if rates.json changed
+        if: steps.check.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v6
+        with:
+          commit-message: "Update Small Savings rates (${{ steps.check.outputs.quarter }})"
+          branch: "rates-update-${{ steps.check.outputs.branch_slug }}"
+          delete-branch: true
+          title: "Quarterly Interest Rates Update (${{ steps.check.outputs.quarter }})"
+          body: |
+            Automated quarterly check against `https://www.indiapost.gov.in/banking-services/savings`.
+
+            - **Quarter:** `${{ steps.check.outputs.quarter }}`
+            - **Updated files:** `rates.json` and `assets/data/rates.json`
+
+            Please review the updated interest rates and merge this PR so mobile clients receive the update via GitHub Raw sync.

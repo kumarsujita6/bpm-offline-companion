@@ -268,7 +268,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
             surfaceTintColor: Colors.transparent,
             titleSpacing: 16,
             title: Text(
-              'BPM Companion',
+              AppInfo.appName,
               style: theme.textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.w900,
                 letterSpacing: -0.5,
@@ -355,7 +355,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                   icon: Icons.compare_arrows_rounded,
                   title: 'Plan Finder & Compare',
                   subtitle:
-                      'Monthly Budget RD vs Auto-Matched RPLI & Lump Sum Compare',
+                      'Budget RD vs Auto-Matched RPLI/PLI & Lump Sum Compare',
                   accentColor: const Color(0xFF0F766E),
                   onTap: () => _openPlanFinder(context),
                 ),

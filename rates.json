@@ -1,0 +1,21 @@
+{
+  "quarter": "Q3 FY 2026-27",
+  "quarter_label": "Q3 FY 2026-27 (01 Oct 2026 - 31 Dec 2026)",
+  "verified_date": "2026-12-14",
+  "source_url": "https://www.indiapost.gov.in/banking-services/savings",
+  "rates": {
+    "sb": 4.0,
+    "rd": 6.7,
+    "td_1yr": 6.9,
+    "td_2yr": 7.0,
+    "td_3yr": 7.1,
+    "td_5yr": 7.5,
+    "mis": 7.4,
+    "scss": 8.2,
+    "ppf": 7.1,
+    "nsc": 7.7,
+    "kvp": 7.5,
+    "kvp_doubling_months": 115,
+    "ssa": 8.2
+  }
+}

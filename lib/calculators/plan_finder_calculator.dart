@@ -7,7 +7,7 @@ import '../models/rates_config.dart';
 import 'pli_rpli_calculator.dart';
 import 'small_savings_calculator.dart';
 
-/// Tenure filter buckets for the Monthly Budget Finder.
+/// Tenure filter buckets for the Smart Plan Finder.
 enum TermFilter {
   all('All Terms'),
   short('Short (5–10 Yr)'),
@@ -27,7 +27,7 @@ enum TermFilter {
   }
 }
 
-/// A reverse-matched RPLI policy option fitted to a customer's monthly budget.
+/// A reverse-matched PLI or RPLI policy option fitted to a customer's periodic budget.
 class MatchedRpliOption {
   const MatchedRpliOption({
     required this.policyType,
@@ -43,6 +43,8 @@ class MatchedRpliOption {
     required this.terminalBonus,
     required this.estimatedMaturityValue,
     required this.equivalentRdMaturity,
+    this.paymentMode = PaymentMode.monthly,
+    this.isCalculatedViaModalRebate = false,
     this.survivalSchedule = const [],
   });
 
@@ -52,6 +54,9 @@ class MatchedRpliOption {
   final int selectedOption;
   final int termYears;
   final double matchedSumAssured;
+
+  /// Exact net periodic premium for [paymentMode] (kept named [exactMonthlyPremium]
+  /// for backward compatibility; also exposed via [exactPeriodicPremium]).
   final double exactMonthlyPremium;
   final double budgetDifference;
   final double totalPaid;
@@ -59,7 +64,11 @@ class MatchedRpliOption {
   final double terminalBonus;
   final double estimatedMaturityValue;
   final double equivalentRdMaturity;
+  final PaymentMode paymentMode;
+  final bool isCalculatedViaModalRebate;
   final List<List<String>> survivalSchedule;
+
+  double get exactPeriodicPremium => exactMonthlyPremium;
 
   bool get beatsRd => estimatedMaturityValue > equivalentRdMaturity;
 
@@ -71,19 +80,28 @@ class MatchedRpliOption {
   }
 }
 
-/// Complete output of the Monthly Budget Finder (pinned 5-Yr RD + matched RPLI options).
+/// Complete output of the Smart Plan Finder (5-Yr RD baseline + matched PLI/RPLI options).
 class MonthlyBudgetFinderResult {
   const MonthlyBudgetFinderResult({
     required this.entryAge,
     required this.monthlyBudget,
     required this.rdBaseline,
     required this.options,
+    this.paymentMode = PaymentMode.monthly,
+    this.category = 'RPLI',
   });
 
   final int entryAge;
+
+  /// Customer's periodic budget in [paymentMode] (also exposed via [budget]).
   final double monthlyBudget;
   final RdResult rdBaseline;
   final List<MatchedRpliOption> options;
+  final PaymentMode paymentMode;
+  final String category;
+
+  double get budget => monthlyBudget;
+  bool get isRdMonthlyEquivalent => paymentMode != PaymentMode.monthly;
 }
 
 /// One row/card inside the Lump Sum Comparison tab.
@@ -123,44 +141,79 @@ class LumpSumComparisonResult {
   final List<LumpSumComparisonItem> items;
 }
 
-/// Reverse-matches customer monthly budgets against RPLI tables and compares
-/// RD and lump-sum Small Savings schemes offline.
+/// Reverse-matches customer budgets (Monthly, Quarterly, Half-Yearly, Yearly)
+/// against RPLI/PLI tables and compares RD and lump-sum Small Savings schemes offline.
 class PlanFinderCalculator {
   const PlanFinderCalculator(this.config);
 
   final RatesConfig config;
 
-  static const int minMatchedSumAssured = 10000;
-  static const int maxMatchedSumAssured = 1000000;
   static const int sumAssuredStep = 10000;
 
-  /// Calculates the 5-Yr RD baseline and reverse-matches all eligible
-  /// Gram Santosh & Gram Sumangal options for [entryAge] and [monthlyBudget].
+  /// Computes the monthly equivalent deposit rounded to nearest ₹10 multiple
+  /// (minimum ₹10) when a non-monthly budget is evaluated against 5-Yr RD.
+  static double computeRdMonthlyDeposit({
+    required double budget,
+    required PaymentMode paymentMode,
+  }) {
+    if (paymentMode == PaymentMode.monthly) {
+      return budget;
+    }
+    final rawMonthly = budget / paymentMode.monthsPerInstallment;
+    final roundedTen = (rawMonthly / 10.0).round() * 10.0;
+    return math.max(10.0, roundedTen);
+  }
+
+  /// Backward-compatible Monthly RPLI entry point.
   MonthlyBudgetFinderResult findMonthlyOptions({
     required int entryAge,
     required double monthlyBudget,
   }) {
-    if (monthlyBudget <= 0) {
-      throw ArgumentError('Monthly budget must be positive.');
+    return findPlanOptions(
+      entryAge: entryAge,
+      budget: monthlyBudget,
+      paymentMode: PaymentMode.monthly,
+      category: 'RPLI',
+    );
+  }
+
+  /// Calculates the 5-Yr RD baseline (or monthly-equivalent RD) and reverse-matches
+  /// all eligible Endowment & Money-Back options for [entryAge], [budget], [paymentMode],
+  /// and [category] (`'RPLI'` or `'PLI'`).
+  MonthlyBudgetFinderResult findPlanOptions({
+    required int entryAge,
+    required double budget,
+    PaymentMode paymentMode = PaymentMode.monthly,
+    String category = 'RPLI',
+  }) {
+    if (budget <= 0) {
+      throw ArgumentError('Budget must be positive.');
     }
+    final normalizedCategory = category.toUpperCase() == 'PLI' ? 'PLI' : 'RPLI';
 
     final smallCalc = SmallSavingsCalculator(config.smallSavings);
     final pliCalc = PliRpliCalculator(config);
-    final rdBaseline = smallCalc.calculateRd(monthlyDeposit: monthlyBudget);
+    final rdMonthly = computeRdMonthlyDeposit(
+      budget: budget,
+      paymentMode: paymentMode,
+    );
+    final rdBaseline = smallCalc.calculateRd(monthlyDeposit: rdMonthly);
 
     final matches = <MatchedRpliOption>[];
-    const targetPlans = [PolicyType.gramSantosh, PolicyType.gramSumangal];
+    final targetPlans = normalizedCategory == 'PLI'
+        ? const [PolicyType.santosh, PolicyType.sumangal]
+        : const [PolicyType.gramSantosh, PolicyType.gramSumangal];
 
     for (final policy in targetPlans) {
       final cfg = config.premiumConfigs[policy];
       if (cfg == null) continue;
       if (entryAge < cfg.minEntryAge || entryAge > cfg.maxEntryAge) continue;
 
+      final modeTable = cfg.tables[paymentMode];
       final monthlyTable = cfg.tables[PaymentMode.monthly];
-      if (monthlyTable == null || !monthlyTable.isAvailable) continue;
 
-      final minSa = math.max(minMatchedSumAssured, cfg.minSumAssured);
-      final maxSa = math.min(maxMatchedSumAssured, cfg.maxSumAssured);
+      final minSa = math.max(sumAssuredStep, cfg.minSumAssured);
+      final maxSa = cfg.maxSumAssured;
 
       for (final option in cfg.options) {
         final int termYears;
@@ -178,7 +231,15 @@ class PlanFinderCalculator {
           termSubtitle = '$termYears Yrs (Money-Back)';
         }
 
-        if (monthlyTable.lookupRatePer1000(entryAge, option) == null) {
+        final hasTargetRate = modeTable != null &&
+            modeTable.isAvailable &&
+            modeTable.lookupRatePer1000(entryAge, option) != null;
+        final hasMonthlyFallback = paymentMode != PaymentMode.monthly &&
+            monthlyTable != null &&
+            monthlyTable.isAvailable &&
+            monthlyTable.lookupRatePer1000(entryAge, option) != null;
+
+        if (!hasTargetRate && !hasMonthlyFallback) {
           continue;
         }
 
@@ -192,18 +253,18 @@ class PlanFinderCalculator {
               entryAge: entryAge,
               selectedOption: option,
               sumAssured: sa.toDouble(),
-              paymentMode: PaymentMode.monthly,
+              paymentMode: paymentMode,
             ),
           );
           if (!candidate.isAvailable) continue;
 
-          final diff = (candidate.netPayableYear1 - monthlyBudget).abs();
+          final diff = (candidate.netPayableYear1 - budget).abs();
           final isStrictlyCloser = diff < bestDiff - 1e-9;
           final isTieFavoringWithinBudget =
               (diff - bestDiff).abs() <= 1e-9 &&
               bestResult != null &&
-              candidate.netPayableYear1 <= monthlyBudget &&
-              bestResult.netPayableYear1 > monthlyBudget;
+              candidate.netPayableYear1 <= budget &&
+              bestResult.netPayableYear1 > budget;
 
           if (isStrictlyCloser || isTieFavoringWithinBudget) {
             bestDiff = diff;
@@ -222,20 +283,20 @@ class PlanFinderCalculator {
         matches.add(
           MatchedRpliOption(
             policyType: policy,
-            planTitle: policy == PolicyType.gramSantosh
-                ? 'Gram Santosh (EA)'
-                : 'Gram Sumangal (AEA)',
+            planTitle: _planTitleFor(policy),
             termSubtitle: termSubtitle,
             selectedOption: option,
             termYears: termYears,
             matchedSumAssured: bestResult.input.sumAssured,
             exactMonthlyPremium: bestResult.netPayableYear1,
-            budgetDifference: bestResult.netPayableYear1 - monthlyBudget,
+            budgetDifference: bestResult.netPayableYear1 - budget,
             totalPaid: bestResult.totalPaid,
             accruedBonus: bestResult.estimatedAccruedBonus,
             terminalBonus: bestResult.terminalBonus,
             estimatedMaturityValue: bestResult.totalEstimatedMaturityValue,
             equivalentRdMaturity: eqRd.maturityValue,
+            paymentMode: paymentMode,
+            isCalculatedViaModalRebate: bestResult.isCalculatedViaModalRebate,
             survivalSchedule: bestResult.survivalSchedule,
           ),
         );
@@ -250,10 +311,22 @@ class PlanFinderCalculator {
 
     return MonthlyBudgetFinderResult(
       entryAge: entryAge,
-      monthlyBudget: monthlyBudget,
+      monthlyBudget: budget,
       rdBaseline: rdBaseline,
       options: List<MatchedRpliOption>.unmodifiable(matches),
+      paymentMode: paymentMode,
+      category: normalizedCategory,
     );
+  }
+
+  static String _planTitleFor(PolicyType policy) {
+    return switch (policy) {
+      PolicyType.gramSantosh => 'Gram Santosh (EA)',
+      PolicyType.gramSumangal => 'Gram Sumangal (AEA)',
+      PolicyType.santosh => 'Santosh (EA)',
+      PolicyType.sumangal => 'Sumangal (AEA)',
+      _ => policy.labelEn,
+    };
   }
 
   /// Compares TD (1/2/3/5 Yr), MIS, NSC, and KVP for a lump sum [principal].
@@ -340,20 +413,44 @@ class PlanFinderCalculator {
     );
   }
 
-  /// Generates a clean WhatsApp-ready breakdown of RD + auto-matched RPLI plans.
+  /// Backward-compatible alias for [buildPlanFinderShareText].
   String buildMonthlyFinderShareText(
+    MonthlyBudgetFinderResult result, {
+    List<MatchedRpliOption>? optionsOverride,
+  }) {
+    return buildPlanFinderShareText(result, optionsOverride: optionsOverride);
+  }
+
+  /// Generates a clean WhatsApp-ready breakdown of RD + auto-matched PLI/RPLI plans.
+  String buildPlanFinderShareText(
     MonthlyBudgetFinderResult result, {
     List<MatchedRpliOption>? optionsOverride,
   }) {
     final rd = result.rdBaseline;
     final list = optionsOverride ?? result.options;
+    final mode = result.paymentMode;
+    final modeLabel = mode.labelEn;
+
     final buf = StringBuffer()
       ..writeln('*INDIA POST • Plan Finder Summary*')
       ..writeln(
-        'Age (Next Bday): ${result.entryAge} yrs • Monthly Budget: ${formatInr(result.monthlyBudget)}',
+        'Age (Next Bday): ${result.entryAge} yrs • $modeLabel Deposit: ${formatInr(result.budget)}',
       )
-      ..writeln('--------------------------------')
-      ..writeln('*5-Yr Post Office RD (${rd.interestRate.toStringAsFixed(1)}% p.a.)*')
+      ..writeln('--------------------------------');
+
+    if (result.isRdMonthlyEquivalent) {
+      buf
+        ..writeln(
+          '*5-Yr RD Equivalent (~${formatInr(rd.monthlyDeposit)}/mo — RD requires monthly deposits)*',
+        )
+        ..writeln('• Interest Rate: ${rd.interestRate.toStringAsFixed(1)}% p.a.');
+    } else {
+      buf.writeln(
+        '*5-Yr Post Office RD (${rd.interestRate.toStringAsFixed(1)}% p.a.)*',
+      );
+    }
+
+    buf
       ..writeln('• Monthly Deposit: ${formatInr(rd.monthlyDeposit)}')
       ..writeln('• Total Deposited: ${formatInr(rd.totalDeposited)}')
       ..writeln('• Interest Earned: +${formatInr(rd.interestEarned.round())}')
@@ -362,7 +459,9 @@ class PlanFinderCalculator {
 
     if (list.isNotEmpty) {
       buf.writeln('--------------------------------');
-      buf.writeln('*Auto-Matched RPLI Options (With Day-1 Life Cover):*');
+      buf.writeln(
+        '*Auto-Matched ${result.category} Options (With Day-1 Life Cover):*',
+      );
       for (final opt in list) {
         final beatsTag = opt.beatsRd ? ' [Beats RD]' : '';
         buf
@@ -370,12 +469,15 @@ class PlanFinderCalculator {
           ..writeln('*${opt.planTitle} • ${opt.termSubtitle}*$beatsTag')
           ..writeln('• Sum Assured (Day-1 Cover): ${formatInr(opt.matchedSumAssured)}')
           ..writeln(
-            '• Monthly Premium: ${formatInr(opt.exactMonthlyPremium)} (${opt.budgetDiffLabel})',
+            '• $modeLabel Premium: ${formatInr(opt.exactPeriodicPremium)} (${opt.budgetDiffLabel})',
           )
           ..writeln('• Total Paid: ${formatInr(opt.totalPaid.round())}')
           ..writeln(
             '• Est. Maturity (SA + Bonus): ${formatInr(opt.estimatedMaturityValue.round())}',
           );
+        if (opt.isCalculatedViaModalRebate) {
+          buf.writeln('• Note: Calculated via standard modal rebate');
+        }
       }
     }
 
