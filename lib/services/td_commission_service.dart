@@ -4,16 +4,23 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/td_commission_bill.dart';
+import 'local_data_repository.dart';
 
-/// Offline SharedPreferences storage for TD Commission office profile and monthly drafts.
+/// Offline storage for TD Commission office profile (SharedPreferences) and monthly
+/// drafts (atomic versioned JSON file via [LocalDataRepository], falling back seamlessly
+/// to SharedPreferences when used standalone in tests).
 class TdCommissionService {
-  TdCommissionService({required this._prefs});
+  TdCommissionService({
+    required this._prefs,
+    this.repository,
+  });
 
   static const String _profileKey = 'bpm_td_office_profile_v1';
   static const String _draftsKey = 'bpm_td_monthly_drafts_v1';
   static const String _activeMonthKey = 'bpm_td_active_month_v1';
 
   final SharedPreferences _prefs;
+  final LocalDataRepository? repository;
 
   static String formatMonthKey(DateTime date) => DateFormat('MMMM yyyy').format(date);
 
@@ -56,6 +63,9 @@ class TdCommissionService {
   }
 
   Map<String, List<TdCommissionEntry>> loadAllMonthlyDrafts() {
+    if (repository != null) {
+      return repository!.loadAllTdDrafts();
+    }
     final raw = _prefs.getString(_draftsKey);
     if (raw == null || raw.trim().isEmpty) return {};
     try {
@@ -77,11 +87,42 @@ class TdCommissionService {
   }
 
   Future<void> _saveAllDrafts(Map<String, List<TdCommissionEntry>> drafts) async {
+    if (repository != null) {
+      await repository!.saveAllTdDrafts(drafts);
+      return;
+    }
     final encodedMap = <String, dynamic>{};
     for (final e in drafts.entries) {
       encodedMap[e.key] = e.value.map((item) => item.toJson()).toList();
     }
     await _prefs.setString(_draftsKey, jsonEncode(encodedMap));
+  }
+
+  /// Returns account numbers present in the month immediately preceding [monthKey].
+  Set<String> previousMonthAccountNumbers(String monthKey) {
+    final dt = parseMonthKey(monthKey);
+    if (dt == null) return const {};
+    final prev = DateTime(dt.year, dt.month - 1, 1);
+    final prevKey = formatMonthKey(prev);
+    return loadEntriesForMonth(prevKey)
+        .map((e) => e.accountNo.trim().toUpperCase())
+        .where((s) => s.isNotEmpty)
+        .toSet();
+  }
+
+  /// Restores a deleted entry at [index] (used by Undo snackbar).
+  Future<List<TdCommissionEntry>> restoreEntry(
+    String monthKey,
+    TdCommissionEntry entry, {
+    int? atIndex,
+  }) async {
+    final drafts = loadAllMonthlyDrafts();
+    final current = List<TdCommissionEntry>.from(drafts[monthKey] ?? const []);
+    final clamped = (atIndex ?? current.length).clamp(0, current.length);
+    current.insert(clamped, entry);
+    drafts[monthKey] = current;
+    await _saveAllDrafts(drafts);
+    return current;
   }
 
   List<String> getAvailableMonths({DateTime? now}) {
