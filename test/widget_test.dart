@@ -178,6 +178,12 @@ void main() {
     );
     final fakeDio = Dio()
       ..httpClientAdapter = _FakeDioAdapter((options) async {
+        if (options.uri.path.endsWith('.sha256')) {
+          return ResponseBody.fromString(
+            '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  Post-Office-Companion-v1.5.0-arm64.apk\n',
+            200,
+          );
+        }
         if (options.uri.path.endsWith('.apk')) {
           throw DioException.connectionError(
             requestOptions: options,
@@ -185,14 +191,19 @@ void main() {
           );
         }
         final payload = jsonEncode({
-          'tag_name': 'v1.5.0',
+          'tag_name': 'v1.6.0',
           'html_url': 'https://example.com',
-          'body': 'New version',
+          'body': 'New version changelog',
           'assets': [
             {
-              'name': 'BPM-Offline-Companion-v1.5.0-arm64.apk',
+              'name': 'Post-Office-Companion-v1.6.0-arm64.apk',
               'browser_download_url': 'https://example.com/arm64.apk',
               'size': 27500000,
+            },
+            {
+              'name': 'Post-Office-Companion-v1.6.0-arm64.apk.sha256',
+              'browser_download_url': 'https://example.com/arm64.apk.sha256',
+              'size': 110,
             },
           ],
         });
@@ -225,11 +236,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Updated rates synced (Q4 FY 2026-27 (Test Sync))'), findsOneWidget);
-    expect(find.text('Update Available (v1.5.0)'), findsOneWidget);
+    expect(find.text('Update Available (v1.6.0)'), findsOneWidget);
     expect(find.text('Update Now'), findsOneWidget);
 
-    // Tapping Update Now opens non-dismissible progress dialog & handles offline error with Retry
+    // Tapping Update Now shows size/changelog consent dialog first; tapping Download & Install handles offline error
     await tester.tap(find.text('Update Now'));
+    await tester.pumpAndSettle();
+    expect(find.text('Update Ready (v1.6.0)'), findsOneWidget);
+    expect(find.text('Download & Install'), findsOneWidget);
+    await tester.tap(find.text('Download & Install'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pumpAndSettle();
@@ -264,7 +279,7 @@ void main() {
       scrollable: scrollable,
     );
     expect(find.text('About & App Updates'), findsOneWidget);
-    expect(find.text('v1.4.1'), findsOneWidget);
+    expect(find.text('v1.5.0'), findsOneWidget);
     expect(find.text('Check for Updates'), findsOneWidget);
   });
 

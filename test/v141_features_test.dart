@@ -26,7 +26,7 @@ void main() {
   group('v1.4.1 App Branding & In-Place Update Compatibility', () {
     test('uses Post Office Companion display name while keeping package/GitHub URLs unchanged', () {
       expect(AppInfo.appName, 'Post Office Companion');
-      expect(AppInfo.appVersion, '1.4.1');
+      expect(AppInfo.appVersion, '1.5.0');
       expect(
         AppInfo.slipFooter,
         'Prepared via Post Office Companion | Ghodapalan BO, KabiSuryanagar SO',

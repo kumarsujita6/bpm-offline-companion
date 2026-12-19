@@ -408,5 +408,68 @@ void main() {
       expect(await updater.tryCheckForUpdateOnStartup(), isNotNull);
       expect(apiCallCount, 3);
     });
+
+    test('verifies SHA-256 sidecar checksum and rejects corrupted or unverified APKs', () async {
+      final tmpDir = await Directory.systemTemp.createTemp('poc_upd_sha_');
+      addTearDown(() => tmpDir.delete(recursive: true));
+
+      final payloadBytes = utf8.encode('fake-apk-bytes');
+      const expectedBadHash = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+      final fakeDio = Dio()
+        ..httpClientAdapter = _FakeDioAdapter((options) async {
+          if (options.uri.path.endsWith('.sha256')) {
+            return ResponseBody.fromString('$expectedBadHash  test.apk\n', 200);
+          }
+          return ResponseBody.fromBytes(payloadBytes, 200);
+        });
+
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final updater = AppUpdaterService(
+        prefs: prefs,
+        dio: fakeDio,
+        tempDirProvider: () async => tmpDir,
+      );
+
+      const badRelease = AppReleaseInfo(
+        tagName: 'v1.5.0',
+        version: '1.5.0',
+        releaseNotes: 'Test',
+        htmlUrl: 'https://example.com',
+        apkAsset: ReleaseApkAsset(
+          name: 'test.apk',
+          downloadUrl: 'https://example.com/test.apk',
+          sizeBytes: 14,
+        ),
+        sha256Asset: ReleaseApkAsset(
+          name: 'test.apk.sha256',
+          downloadUrl: 'https://example.com/test.apk.sha256',
+          sizeBytes: 75,
+        ),
+      );
+
+      await expectLater(
+        () => updater.downloadApk(badRelease, onProgress: (_, _) {}),
+        throwsA(isA<SecurityException>()),
+      );
+
+      // Missing sidecar must also abort
+      const noShaRelease = AppReleaseInfo(
+        tagName: 'v1.5.0',
+        version: '1.5.0',
+        releaseNotes: 'Test',
+        htmlUrl: 'https://example.com',
+        apkAsset: ReleaseApkAsset(
+          name: 'test.apk',
+          downloadUrl: 'https://example.com/test.apk',
+          sizeBytes: 14,
+        ),
+      );
+      await expectLater(
+        () => updater.downloadApk(noShaRelease, onProgress: (_, _) {}),
+        throwsFormatException,
+      );
+    });
   });
 }

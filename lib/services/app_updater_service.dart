@@ -2,13 +2,14 @@ import 'dart:ffi' show Abi;
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Metadata for an `.apk` asset attached to a GitHub release.
+/// Metadata for an asset attached to a GitHub release (`.apk` or `.sha256` sidecar).
 class ReleaseApkAsset {
   const ReleaseApkAsset({
     required this.name,
@@ -29,7 +30,7 @@ class ReleaseApkAsset {
   }
 }
 
-/// Parsed GitHub release information containing the best matching APK asset.
+/// Parsed GitHub release information containing the best matching APK and optional `.sha256` sidecar.
 class AppReleaseInfo {
   const AppReleaseInfo({
     required this.tagName,
@@ -37,6 +38,7 @@ class AppReleaseInfo {
     required this.releaseNotes,
     required this.htmlUrl,
     required this.apkAsset,
+    this.sha256Asset,
   });
 
   final String tagName;
@@ -44,6 +46,7 @@ class AppReleaseInfo {
   final String releaseNotes;
   final String htmlUrl;
   final ReleaseApkAsset apkAsset;
+  final ReleaseApkAsset? sha256Asset;
 }
 
 enum UpdateCheckStatus {
@@ -66,7 +69,8 @@ class AppUpdateCheckResult {
   final String? errorMessage;
 }
 
-/// Checks GitHub Releases for newer APK versions, downloads with progress via [Dio],
+/// Checks GitHub Releases (HTTPS-only) for newer APK versions, downloads with user
+/// consent and progress via [Dio], verifies the release `.sha256` sidecar checksum,
 /// and triggers Android's native Package Installer via [OpenFilex].
 class AppUpdaterService {
   AppUpdaterService({
@@ -84,7 +88,7 @@ class AppUpdaterService {
                 receiveTimeout: const Duration(seconds: 60),
                 headers: const {
                   'Accept': 'application/vnd.github+json',
-                  'User-Agent': 'bpm-offline-companion',
+                  'User-Agent': 'post-office-companion',
                 },
               ),
             ),
@@ -110,6 +114,23 @@ class AppUpdaterService {
       path,
       type: 'application/vnd.android.package-archive',
     );
+  }
+
+  static bool isHttpsUrl(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl.trim());
+    return uri != null && uri.scheme.toLowerCase() == 'https' && uri.host.isNotEmpty;
+  }
+
+  /// Extracts a 64-character lowercase hex SHA-256 digest from sidecar text (`<hash>  <filename>`).
+  static String? parseSha256Text(String raw) {
+    final match = RegExp(r'\b([0-9a-fA-F]{64})\b').firstMatch(raw.trim());
+    return match?.group(1)?.toLowerCase();
+  }
+
+  /// Computes SHA-256 hex digest of a file on disk.
+  static Future<String> computeFileSha256(File file) async {
+    final digest = await sha256.bind(file.openRead()).first;
+    return digest.toString().toLowerCase();
   }
 
   /// Strips leading `v`/`V` and build metadata (`+...`) cleanly.
@@ -191,7 +212,7 @@ class AppUpdaterService {
         abi == Abi.macosX64;
   }
 
-  /// Selects the matching APK asset (`arm64` for 64-bit, `32bit` for 32-bit, or first `.apk`).
+  /// Selects the matching HTTPS APK asset (`arm64` for 64-bit, `32bit` for 32-bit, or first `.apk`).
   static ReleaseApkAsset? selectBestApkAsset(
     List<ReleaseApkAsset> assets, {
     bool? is64Bit,
@@ -200,7 +221,7 @@ class AppUpdaterService {
         .where(
           (a) =>
               a.name.toLowerCase().endsWith('.apk') &&
-              a.downloadUrl.trim().isNotEmpty,
+              isHttpsUrl(a.downloadUrl),
         )
         .toList(growable: false);
 
@@ -209,10 +230,7 @@ class AppUpdaterService {
     final prefer64Bit = is64Bit ?? isDevice64Bit();
     if (prefer64Bit) {
       for (final asset in apkAssets) {
-        final lower = asset.name.toLowerCase();
-        if (lower.contains('arm64')) {
-          return asset;
-        }
+        if (asset.name.toLowerCase().contains('arm64')) return asset;
       }
     } else {
       for (final asset in apkAssets) {
@@ -226,6 +244,20 @@ class AppUpdaterService {
     }
 
     return apkAssets.first;
+  }
+
+  /// Finds the matching `.sha256` sidecar asset for [apkAsset].
+  static ReleaseApkAsset? selectSha256Asset(
+    List<ReleaseApkAsset> assets,
+    ReleaseApkAsset apkAsset,
+  ) {
+    final exact = '${apkAsset.name}.sha256'.toLowerCase();
+    for (final asset in assets) {
+      if (asset.name.toLowerCase() == exact && isHttpsUrl(asset.downloadUrl)) {
+        return asset;
+      }
+    }
+    return null;
   }
 
   DateTime? getLastCheckedAt() {
@@ -249,7 +281,7 @@ class AppUpdaterService {
     return info.version;
   }
 
-  /// Parses a GitHub Releases API JSON payload into [AppReleaseInfo] if a valid APK exists.
+  /// Parses a GitHub Releases API JSON payload into [AppReleaseInfo] if a valid HTTPS APK exists.
   AppReleaseInfo? parseReleasePayload(Map<String, dynamic> json) {
     final tagName = (json['tag_name'] as String?)?.trim() ?? '';
     final version = normalizeVersionTag(tagName);
@@ -268,16 +300,19 @@ class AppUpdaterService {
     );
     if (chosenApk == null) return null;
 
+    final sidecar = selectSha256Asset(parsedAssets, chosenApk);
+
     return AppReleaseInfo(
       tagName: tagName,
       version: version,
       releaseNotes: (json['body'] as String?)?.trim() ?? '',
       htmlUrl: (json['html_url'] as String?)?.trim() ?? '',
       apkAsset: chosenApk,
+      sha256Asset: sidecar,
     );
   }
 
-  /// Throttled silent startup update check (runs at most once per 12 hours).
+  /// Throttled silent startup update check (metadata only — never downloads APK silently).
   Future<AppReleaseInfo?> tryCheckForUpdateOnStartup() async {
     if (!shouldRunStartupCheck()) return null;
     try {
@@ -342,16 +377,38 @@ class AppUpdaterService {
     }
   }
 
-  /// Downloads the release APK into temporary directory and reports progress.
+  /// Downloads the release APK over HTTPS, verifies its `.sha256` sidecar checksum,
+  /// deletes the temp file on any mismatch/error, and returns the verified file path.
   Future<String> downloadApk(
     AppReleaseInfo release, {
     required void Function(int received, int total) onProgress,
     CancelToken? cancelToken,
   }) async {
+    if (!isHttpsUrl(release.apkAsset.downloadUrl)) {
+      throw const FormatException('Blocked non-HTTPS APK download URL.');
+    }
+    final sidecar = release.sha256Asset;
+    if (sidecar == null || !isHttpsUrl(sidecar.downloadUrl)) {
+      throw const FormatException(
+        'Missing SHA-256 checksum sidecar for this release. Download aborted for safety.',
+      );
+    }
+
+    // Fetch expected checksum first.
+    final shaResp = await _dio.get<String>(
+      sidecar.downloadUrl,
+      cancelToken: cancelToken,
+      options: Options(responseType: ResponseType.plain),
+    );
+    final expectedSha = parseSha256Text(shaResp.data ?? '');
+    if (expectedSha == null) {
+      throw const FormatException('Invalid .sha256 checksum file format.');
+    }
+
     final tempDir = await _tempDirProvider();
     final safeVersion = release.version.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
     final filePath =
-        '${tempDir.path}${Platform.pathSeparator}BPM-Offline-Companion-$safeVersion.apk';
+        '${tempDir.path}${Platform.pathSeparator}Post-Office-Companion-$safeVersion.apk';
     final file = File(filePath);
     try {
       if (file.existsSync()) {
@@ -371,6 +428,15 @@ class AppUpdaterService {
           onProgress(received, effectiveTotal);
         },
       );
+
+      final actualSha = await computeFileSha256(file);
+      if (actualSha != expectedSha) {
+        if (file.existsSync()) file.deleteSync();
+        throw SecurityException(
+          'SHA-256 verification failed! Expected $expectedSha, got $actualSha.',
+        );
+      }
+
       return filePath;
     } catch (_) {
       try {
@@ -382,7 +448,7 @@ class AppUpdaterService {
     }
   }
 
-  /// Launches Android's native Package Installer for the downloaded APK.
+  /// Launches Android's native Package Installer for the verified APK.
   Future<OpenResult> installApk(String apkFilePath) {
     return _fileOpener(apkFilePath);
   }
@@ -402,4 +468,12 @@ class AppUpdaterService {
     }
     return e.message ?? 'Network error occurred.';
   }
+}
+
+class SecurityException implements Exception {
+  const SecurityException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
 }
