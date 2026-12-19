@@ -1,9 +1,16 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:intl/intl.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/barcode_relay_item.dart';
+import '../models/barcode_relay_session.dart';
 import '../utils/consignment_validator.dart';
+import 'local_data_repository.dart';
+import 'slip_generator.dart';
 
 enum BatchAddStatus {
   added,
@@ -27,12 +34,16 @@ class BatchAddResult {
 
 /// Offline local batch queue and persistence for Batch Barcode Relay.
 class BarcodeRelayService {
-  BarcodeRelayService({required this.prefs});
+  BarcodeRelayService({
+    required this.prefs,
+    this.repository,
+  });
 
   static const String _batchStorageKey = 'bpm_barcode_relay_batch_v1';
   static final RegExp _scanPayloadRegex = RegExp(r'^[A-Z0-9\-_/]{6,32}$');
 
   final SharedPreferences prefs;
+  final LocalDataRepository? repository;
 
   List<BarcodeRelayItem> loadBatch() {
     final raw = prefs.getString(_batchStorageKey);
@@ -145,5 +156,84 @@ class BarcodeRelayService {
   Future<List<BarcodeRelayItem>> clearBatch() async {
     await prefs.remove(_batchStorageKey);
     return const [];
+  }
+
+  /// Archives the current batch into structured session history if [repository] is attached.
+  Future<BarcodeRelaySession?> archiveCurrentBatch({
+    String? title,
+    int duplicatesBlocked = 0,
+  }) async {
+    final items = loadBatch();
+    if (items.isEmpty || repository == null) return null;
+    final now = DateTime.now();
+    final session = BarcodeRelaySession(
+      id: now.microsecondsSinceEpoch.toString(),
+      title: (title ?? 'Batch ${DateFormat('dd MMM, hh:mm a').format(now)}').trim(),
+      createdAt: now,
+      items: List<BarcodeRelayItem>.from(items),
+      duplicatesBlocked: duplicatesBlocked,
+    );
+    await repository!.saveBarcodeSession(session);
+    return session;
+  }
+
+  /// Exports [items] as a clean CSV manifest suitable for Excel/Google Sheets/WhatsApp.
+  static String buildManifestCsv(List<BarcodeRelayItem> items) {
+    final buf = StringBuffer('Sr No,Article Number,Scanned At,Relay Done\n');
+    for (var i = 0; i < items.length; i++) {
+      final item = items[i];
+      final ts = DateFormat('yyyy-MM-dd HH:mm:ss').format(item.scannedAt);
+      buf.writeln('${i + 1},${item.articleNumber},$ts,${item.isDone ? 'YES' : 'NO'}');
+    }
+    return buf.toString();
+  }
+
+  /// Generates a printable A4 Dispatch / Barcode Manifest PDF (English-only vector table).
+  static Future<Uint8List> buildManifestPdfBytes(
+    List<BarcodeRelayItem> items, {
+    String title = 'Barcode Relay Dispatch Manifest',
+    int duplicatesBlocked = 0,
+  }) async {
+    final theme = await SlipGenerator.loadOfflinePdfTheme();
+    final pdf = pw.Document(theme: theme);
+    final generated = DateFormat('dd-MM-yyyy hh:mm a').format(DateTime.now());
+    final doneCount = items.where((e) => e.isDone).length;
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(26),
+        build: (_) => [
+          pw.Text(
+            title.toUpperCase(),
+            style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 4),
+          pw.Text(
+            'Generated: $generated  |  Articles: ${items.length}  |  Relayed: $doneCount  |  Duplicates Blocked: $duplicatesBlocked',
+            style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+          ),
+          pw.SizedBox(height: 12),
+          pw.TableHelper.fromTextArray(
+            border: pw.TableBorder.all(color: PdfColors.black, width: 0.5),
+            headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
+            headerStyle: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
+            cellStyle: const pw.TextStyle(fontSize: 9),
+            headers: const ['Sr No.', 'Article Number', 'Scanned Time', 'Relayed'],
+            data: [
+              for (var i = 0; i < items.length; i++)
+                [
+                  '${i + 1}',
+                  items[i].articleNumber,
+                  DateFormat('dd-MM-yyyy hh:mm a').format(items[i].scannedAt),
+                  items[i].isDone ? 'Yes' : 'Pending',
+                ],
+            ],
+          ),
+        ],
+      ),
+    );
+
+    return pdf.save();
   }
 }

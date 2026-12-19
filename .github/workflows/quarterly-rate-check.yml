@@ -27,6 +27,9 @@ jobs:
         id: check
         run: python scripts/check_rates.py
 
+      - name: Validate rates.json schema v2 and mirror drift
+        run: python scripts/validate_rates.py --check-drift
+
       - name: Create Pull Request if rates.json changed
         if: steps.check.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@v6

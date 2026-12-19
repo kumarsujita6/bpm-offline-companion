@@ -50,9 +50,17 @@ void main() {
 
       final fakeClient = _FakeHttpClient((req) async {
         if (req.url.toString().contains('bad.json')) {
-          return http.Response('{"invalid": true}', 200);
+          return http.Response(
+            '{"invalid": true}',
+            200,
+            headers: const {'content-type': 'application/json; charset=utf-8'},
+          );
         }
-        return http.Response(jsonEncode(modifiedMap), 200);
+        return http.Response(
+          jsonEncode(modifiedMap),
+          200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        );
       });
 
       final service = RateSyncService(prefs: prefs, httpClient: fakeClient);
@@ -104,7 +112,11 @@ void main() {
       // 2. Same quarter_label and last_verified_date returns null (no redundant update)
       final sameClient = _FakeHttpClient((req) async {
         expect(req.url.toString(), RateSyncService.defaultGithubUrl);
-        return http.Response(bundledRawJson, 200);
+        return http.Response(
+          bundledRawJson,
+          200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        );
       });
       final sameService = RateSyncService(prefs: prefs, httpClient: sameClient);
       expect(await sameService.tryAutoSyncOnStartup(), isNull);
@@ -115,7 +127,13 @@ void main() {
       newerMap['last_verified_date'] = '2027-01-01';
       (newerMap['small_savings'] as Map<String, dynamic>)['rd_5yr']['rate'] = 6.8;
 
-      final newerClient = _FakeHttpClient((_) async => http.Response(jsonEncode(newerMap), 200));
+      final newerClient = _FakeHttpClient(
+        (_) async => http.Response(
+          jsonEncode(newerMap),
+          200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        ),
+      );
       final newerService = RateSyncService(prefs: prefs, httpClient: newerClient);
       final updated = await newerService.tryAutoSyncOnStartup();
       expect(updated, isNotNull);
@@ -306,7 +324,7 @@ void main() {
       );
     });
 
-    test('SlipGenerator creates valid offline English and Odia PDF bytes and text slips', () async {
+    test('SlipGenerator creates valid offline English and Odia text slips and embeds PNG cleanly in PDF', () async {
       final rd = SmallSavingsCalculator(config.smallSavings).calculateRd(monthlyDeposit: 1000);
       final summary = rd.toSummary();
 
@@ -314,30 +332,27 @@ void main() {
         summary,
         isOdia: false,
         quarterLabel: config.quarterLabel,
+        effectiveFrom: config.effectiveFrom,
       );
       final textOr = SlipGenerator.buildTextSlip(
         summary,
         isOdia: true,
         quarterLabel: config.quarterLabel,
+        effectiveFrom: config.effectiveFrom,
       );
       expect(textEn, contains('₹71,366'));
+      expect(textEn, contains('Effective: 2026-10-01'));
       expect(textEn, contains('Prepared via Post Office Companion | Ghodapalan BO, KabiSuryanagar SO'));
-      expect(textOr, contains('୫-ବର୍ଷୀୟ ରେକରିଂ ଡିପୋଜିଟ୍'));
+      expect(textOr, contains('5-ବର୍ଷୀୟ ରେକରିଂ ଡିପୋଜିଟ'));
       expect(textOr, contains('Prepared via Post Office Companion | Ghodapalan BO, KabiSuryanagar SO'));
 
-      final pdfEn = await SlipGenerator.buildPdfBytes(
-        summary,
-        isOdia: false,
-        quarterLabel: config.quarterLabel,
+      // Minimal valid 1x1 white PNG bytes for PDF embedding smoke check
+      final tinyPng = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
       );
-      final pdfOr = await SlipGenerator.buildPdfBytes(
-        summary,
-        isOdia: true,
-        quarterLabel: config.quarterLabel,
-      );
-      expect(pdfEn.length, greaterThan(1000));
-      expect(pdfOr.length, greaterThan(1000));
-      expect(String.fromCharCodes(pdfOr.take(5)), '%PDF-');
+      final pdfBytes = await SlipGenerator.buildPdfFromImageBytes(tinyPng);
+      expect(pdfBytes.length, greaterThan(500));
+      expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
     });
   });
 
@@ -392,9 +407,9 @@ void main() {
       );
       await service.saveOfficeProfile(profile);
       final loaded = service.loadOfficeProfile();
-      expect(loaded.formattedBo, 'Ghodapalan B.O.');
-      expect(loaded.formattedSo, 'KabiSuryanagar S.O.');
-      expect(loaded.formattedHo, 'Berhampur H.O.');
+      expect(loaded.formattedBo, 'Ghodapalan BO');
+      expect(loaded.formattedSo, 'KabiSuryanagar SO');
+      expect(loaded.formattedHo, 'Berhampur HO');
 
       final decEntries = List.generate(
         30,

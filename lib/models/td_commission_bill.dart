@@ -38,9 +38,9 @@ class OfficeProfile {
       soName.trim().isNotEmpty &&
       hoName.trim().isNotEmpty;
 
-  String get formattedBo => _formatOffice(boName, 'B.O.');
-  String get formattedSo => _formatOffice(soName, 'S.O.');
-  String get formattedHo => _formatOffice(hoName, 'H.O.');
+  String get formattedBo => _formatOffice(boName, 'BO');
+  String get formattedSo => _formatOffice(soName, 'SO');
+  String get formattedHo => _formatOffice(hoName, 'HO');
 
   String get bannerLine => '$formattedBo | $formattedSo | $formattedHo';
 

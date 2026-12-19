@@ -6,8 +6,8 @@ import 'package:open_filex/open_filex.dart';
 
 import '../services/app_updater_service.dart';
 
-/// Non-dismissible Material 3 progress dialog that downloads the release APK
-/// via [AppUpdaterService] and triggers Android's native Package Installer.
+/// User-initiated Material 3 update dialog that shows version, changelog, and APK size
+/// **before** downloading over mobile data, then verifies SHA-256 before installing.
 class AppUpdateDownloadDialog extends StatefulWidget {
   const AppUpdateDownloadDialog({
     super.key,
@@ -42,6 +42,7 @@ class _AppUpdateDownloadDialogState extends State<AppUpdateDownloadDialog> {
   CancelToken? _cancelToken;
   int _receivedBytes = 0;
   int _totalBytes = 0;
+  bool _confirmedDownload = false;
   bool _isInstalling = false;
   String? _errorMessage;
 
@@ -49,9 +50,6 @@ class _AppUpdateDownloadDialogState extends State<AppUpdateDownloadDialog> {
   void initState() {
     super.initState();
     _totalBytes = widget.release.apkAsset.sizeBytes;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_startDownloadAndInstall());
-    });
   }
 
   @override
@@ -67,6 +65,7 @@ class _AppUpdateDownloadDialogState extends State<AppUpdateDownloadDialog> {
 
     if (!mounted) return;
     setState(() {
+      _confirmedDownload = true;
       _receivedBytes = 0;
       _totalBytes = widget.release.apkAsset.sizeBytes;
       _isInstalling = false;
@@ -134,7 +133,7 @@ class _AppUpdateDownloadDialogState extends State<AppUpdateDownloadDialog> {
 
     final String progressLabel;
     if (_isInstalling) {
-      progressLabel = 'Launching Android Package Installer...';
+      progressLabel = 'SHA-256 verified • Launching installer...';
     } else if (hasTotal) {
       progressLabel =
           'Downloading... $percent% • ${_formatMb(_receivedBytes)} / ${_formatMb(_totalBytes)} MB';
@@ -142,8 +141,10 @@ class _AppUpdateDownloadDialogState extends State<AppUpdateDownloadDialog> {
       progressLabel = 'Downloading... ${_formatMb(_receivedBytes)} MB';
     }
 
+    final canPopNow = !_confirmedDownload || _errorMessage != null;
+
     return PopScope(
-      canPop: _errorMessage != null,
+      canPop: canPopNow,
       child: AlertDialog(
         title: Row(
           children: [
@@ -158,7 +159,9 @@ class _AppUpdateDownloadDialogState extends State<AppUpdateDownloadDialog> {
               child: Text(
                 _errorMessage != null
                     ? 'Update Interrupted'
-                    : 'Updating to v${widget.release.version}',
+                    : (!_confirmedDownload
+                        ? 'Update Ready (v${widget.release.version})'
+                        : 'Updating to v${widget.release.version}'),
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w800,
                 ),
@@ -177,6 +180,39 @@ class _AppUpdateDownloadDialogState extends State<AppUpdateDownloadDialog> {
                   color: cs.onSurface,
                 ),
               ),
+            ] else if (!_confirmedDownload) ...[
+              Text(
+                '${widget.release.apkAsset.name} (${_formatMb(widget.release.apkAsset.sizeBytes)} MB)',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: cs.onSurface,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                widget.release.sha256Asset != null
+                    ? 'SHA-256 checksum verification enabled • Your drafts stay intact.'
+                    : 'Warning: No SHA-256 sidecar found on this release.',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: widget.release.sha256Asset != null
+                      ? cs.onSurfaceVariant
+                      : cs.error,
+                ),
+              ),
+              if (widget.release.releaseNotes.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 140),
+                  child: SingleChildScrollView(
+                    child: Text(
+                      widget.release.releaseNotes,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ] else ...[
               Text(
                 widget.release.apkAsset.name,
@@ -204,19 +240,31 @@ class _AppUpdateDownloadDialogState extends State<AppUpdateDownloadDialog> {
             ],
           ],
         ),
-        actions: _errorMessage != null
+        actions: !_confirmedDownload
             ? [
                 TextButton(
                   onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Cancel'),
+                  child: const Text('Later'),
                 ),
                 FilledButton.icon(
                   onPressed: _startDownloadAndInstall,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Retry'),
+                  icon: const Icon(Icons.download_rounded, size: 18),
+                  label: const Text('Download & Install'),
                 ),
               ]
-            : null,
+            : (_errorMessage != null
+                ? [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _startDownloadAndInstall,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Retry'),
+                    ),
+                  ]
+                : null),
       ),
     );
   }

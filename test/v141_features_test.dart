@@ -26,7 +26,7 @@ void main() {
   group('v1.4.1 App Branding & In-Place Update Compatibility', () {
     test('uses Post Office Companion display name while keeping package/GitHub URLs unchanged', () {
       expect(AppInfo.appName, 'Post Office Companion');
-      expect(AppInfo.appVersion, '1.4.1');
+      expect(AppInfo.appVersion, '1.5.0');
       expect(
         AppInfo.slipFooter,
         'Prepared via Post Office Companion | Ghodapalan BO, KabiSuryanagar SO',
@@ -354,18 +354,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Defaults: RPLI, Monthly, ₹1,000, chips [500, 1000, 2000, 5000]
+      // Defaults: RPLI, Monthly, ₹1,000, compact chips [₹500, ₹1k, ₹2k, ₹5k]
       expect(find.text('Monthly Budget (₹)'), findsOneWidget);
-      expect(find.text('₹2,000'), findsOneWidget);
-      expect(find.text('₹5,000'), findsOneWidget);
+      expect(find.text('₹2k'), findsOneWidget);
+      expect(find.text('₹5k'), findsOneWidget);
 
       // Switch to Half-Yearly
       await tester.tap(find.text('Half-Yearly'));
       await tester.pumpAndSettle();
 
       expect(find.text('Half-Yearly Budget (₹)'), findsOneWidget);
-      expect(find.text('₹15,000'), findsOneWidget);
-      expect(find.text('₹25,000'), findsOneWidget);
+      expect(find.text('₹20k'), findsOneWidget);
+      expect(find.text('₹50k'), findsOneWidget);
 
       final scrollable = find
           .descendant(

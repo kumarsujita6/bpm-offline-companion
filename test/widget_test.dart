@@ -74,18 +74,28 @@ void main() {
     expect(find.text('PLI & RPLI Insurance Calculator'), findsOneWidget);
     expect(find.text('Article Tracker'), findsNothing);
 
-    await tester.scrollUntilVisible(find.text('Barcode Relay'), 200);
+    await tester.scrollUntilVisible(
+      find.text('Barcode Relay'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Barcode Relay'), findsOneWidget);
 
+    final homeScroll = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(
       find.text('Developed & Hosted by Sujit Kumar Mishra'),
       200,
+      scrollable: homeScroll,
     );
     expect(find.text('Developed & Hosted by Sujit Kumar Mishra'), findsOneWidget);
 
-    await tester.scrollUntilVisible(find.text('5-Yr RD'), -300);
+    await tester.scrollUntilVisible(
+      find.text('5-Yr RD').first,
+      -300,
+      scrollable: homeScroll,
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('5-Yr RD'));
+    await tester.tap(find.text('5-Yr RD').first);
     await tester.pumpAndSettle();
 
     expect(find.text('Customer Summary Card'), findsOneWidget);
@@ -108,7 +118,13 @@ void main() {
       'bpm_rates_last_synced_quarter_v1': '2026-Q3',
     });
     final prefs = await SharedPreferences.getInstance();
-    final client = _FakeHttpClient((_) async => http.Response(jsonEncode(refreshedMap), 200));
+    final client = _FakeHttpClient(
+      (_) async => http.Response(
+        jsonEncode(refreshedMap),
+        200,
+        headers: const {'content-type': 'application/json; charset=utf-8'},
+      ),
+    );
     final service = RateSyncService(
       prefs: prefs,
       httpClient: client,
@@ -148,7 +164,13 @@ void main() {
 
     SharedPreferences.setMockInitialValues({'bpm_rates_json_v1': raw});
     final prefs = await SharedPreferences.getInstance();
-    final client = _FakeHttpClient((_) async => http.Response(jsonEncode(newerMap), 200));
+    final client = _FakeHttpClient(
+      (_) async => http.Response(
+        jsonEncode(newerMap),
+        200,
+        headers: const {'content-type': 'application/json; charset=utf-8'},
+      ),
+    );
     final service = RateSyncService(
       prefs: prefs,
       httpClient: client,
@@ -156,6 +178,12 @@ void main() {
     );
     final fakeDio = Dio()
       ..httpClientAdapter = _FakeDioAdapter((options) async {
+        if (options.uri.path.endsWith('.sha256')) {
+          return ResponseBody.fromString(
+            '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  Post-Office-Companion-v1.5.0-arm64.apk\n',
+            200,
+          );
+        }
         if (options.uri.path.endsWith('.apk')) {
           throw DioException.connectionError(
             requestOptions: options,
@@ -163,14 +191,19 @@ void main() {
           );
         }
         final payload = jsonEncode({
-          'tag_name': 'v1.5.0',
+          'tag_name': 'v1.6.0',
           'html_url': 'https://example.com',
-          'body': 'New version',
+          'body': 'New version changelog',
           'assets': [
             {
-              'name': 'BPM-Offline-Companion-v1.5.0-arm64.apk',
+              'name': 'Post-Office-Companion-v1.6.0-arm64.apk',
               'browser_download_url': 'https://example.com/arm64.apk',
               'size': 27500000,
+            },
+            {
+              'name': 'Post-Office-Companion-v1.6.0-arm64.apk.sha256',
+              'browser_download_url': 'https://example.com/arm64.apk.sha256',
+              'size': 110,
             },
           ],
         });
@@ -203,11 +236,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Updated rates synced (Q4 FY 2026-27 (Test Sync))'), findsOneWidget);
-    expect(find.text('Update Available (v1.5.0)'), findsOneWidget);
+    expect(find.text('Update Available (v1.6.0)'), findsOneWidget);
     expect(find.text('Update Now'), findsOneWidget);
 
-    // Tapping Update Now opens non-dismissible progress dialog & handles offline error with Retry
+    // Tapping Update Now shows size/changelog consent dialog first; tapping Download & Install handles offline error
     await tester.tap(find.text('Update Now'));
+    await tester.pumpAndSettle();
+    expect(find.text('Update Ready (v1.6.0)'), findsOneWidget);
+    expect(find.text('Download & Install'), findsOneWidget);
+    await tester.tap(find.text('Download & Install'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pumpAndSettle();
@@ -227,6 +264,9 @@ void main() {
 
     expect(find.text('Custom GitHub Raw rates.json URL'), findsOneWidget);
 
+    await tester.tap(find.text('Settings & About'));
+    await tester.pumpAndSettle();
+
     final scrollable = find
         .descendant(
           of: find.byType(ListView).last,
@@ -239,7 +279,7 @@ void main() {
       scrollable: scrollable,
     );
     expect(find.text('About & App Updates'), findsOneWidget);
-    expect(find.text('v1.4.1'), findsOneWidget);
+    expect(find.text('v1.5.0'), findsOneWidget);
     expect(find.text('Check for Updates'), findsOneWidget);
   });
 
@@ -310,11 +350,11 @@ void main() {
     expect(find.text('Beats RD'), findsWidgets);
 
     await tester.scrollUntilVisible(
-      find.text('Short (5–10 Yr)'),
+      find.text('5–10 Yr'),
       -200,
       scrollable: verticalListScrollable,
     );
-    await tester.tap(find.text('Short (5–10 Yr)'));
+    await tester.tap(find.text('5–10 Yr'));
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(

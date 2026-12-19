@@ -1,8 +1,13 @@
 {
+  "schema_version": 2,
+  "canonical_source": "assets/data/rates.json",
   "quarter": "Q3 FY 2026-27",
   "quarter_label": "Q3 FY 2026-27 (01 Oct 2026 - 31 Dec 2026)",
+  "effective_from": "2026-10-01",
+  "effective_to": "2026-12-31",
   "verified_date": "2026-12-14",
   "source_url": "https://www.indiapost.gov.in/banking-services/savings",
+  "source_circular": "Ministry of Finance (DEA) Q3 FY 2026-27 notification & indiapost.gov.in/banking-services/savings",
   "rates": {
     "sb": 4.0,
     "rd": 6.7,

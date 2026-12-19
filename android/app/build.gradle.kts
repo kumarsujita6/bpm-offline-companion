@@ -50,6 +50,13 @@ android {
         }
     }
 
+    packaging {
+        jniLibs {
+            // Guarantees uncompressed 16 KB page-size aligned native libraries on Android 15/16.
+            useLegacyPackaging = false
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true

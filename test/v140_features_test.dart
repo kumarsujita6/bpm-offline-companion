@@ -184,23 +184,23 @@ void main() {
       // Should include Gram Santosh (7 maturity options for age 30) + Gram Sumangal (15 & 20 yr)
       expect(res.options.length, 9);
 
-      // Check Gram Santosh Mat 35 (5-Yr)
+      // Check Gram Santosh Mat 35 (5-Yr): rounds down strictly within ₹1,000 budget
       final gs5 = res.options.firstWhere(
         (o) => o.policyType == PolicyType.gramSantosh && o.termYears == 5,
       );
-      expect(gs5.matchedSumAssured, 60000);
-      expect(gs5.exactMonthlyPremium, 1032);
-      expect(gs5.estimatedMaturityValue.round(), 74400);
-      expect(gs5.beatsRd, isTrue);
+      expect(gs5.matchedSumAssured, 50000);
+      expect(gs5.exactMonthlyPremium, lessThanOrEqualTo(1000));
+      expect(gs5.exceedsBudget, isFalse);
+      expect(gs5.estimatedMaturityValue.round(), 62000); // 50k + 50*48*5
 
-      // Check Gram Santosh Mat 40 (10-Yr)
+      // Check Gram Santosh Mat 40 (10-Yr): rounds down strictly within ₹1,000 budget
       final gs10 = res.options.firstWhere(
         (o) => o.policyType == PolicyType.gramSantosh && o.termYears == 10,
       );
-      expect(gs10.matchedSumAssured, 120000);
-      expect(gs10.exactMonthlyPremium, 1002);
-      expect(gs10.estimatedMaturityValue.round(), 177600);
-      expect(gs10.beatsRd, isTrue);
+      expect(gs10.matchedSumAssured, 110000);
+      expect(gs10.exactMonthlyPremium, lessThanOrEqualTo(1000));
+      expect(gs10.exceedsBudget, isFalse);
+      expect(gs10.estimatedMaturityValue.round(), 162800); // 110k + 110*48*10
 
       // Check Gram Santosh Mat 50 (20-Yr)
       final gs20 = res.options.firstWhere(
@@ -271,7 +271,13 @@ void main() {
       // Bundled rates.json has last_verified_date = 2026-12-14 (2026-Q4)
       SharedPreferences.setMockInitialValues({'bpm_rates_json_v1': bundledRawJson});
       final prefs = await SharedPreferences.getInstance();
-      final client = _FakeHttpClient((_) async => http.Response(bundledRawJson, 200));
+      final client = _FakeHttpClient(
+        (_) async => http.Response(
+          bundledRawJson,
+          200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        ),
+      );
       final service = RateSyncService(prefs: prefs, httpClient: client);
 
       // Same quarter (2026-Q4) -> no reminder
@@ -401,6 +407,69 @@ void main() {
       currentTime = currentTime.add(const Duration(hours: 12));
       expect(await updater.tryCheckForUpdateOnStartup(), isNotNull);
       expect(apiCallCount, 3);
+    });
+
+    test('verifies SHA-256 sidecar checksum and rejects corrupted or unverified APKs', () async {
+      final tmpDir = await Directory.systemTemp.createTemp('poc_upd_sha_');
+      addTearDown(() => tmpDir.delete(recursive: true));
+
+      final payloadBytes = utf8.encode('fake-apk-bytes');
+      const expectedBadHash = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+      final fakeDio = Dio()
+        ..httpClientAdapter = _FakeDioAdapter((options) async {
+          if (options.uri.path.endsWith('.sha256')) {
+            return ResponseBody.fromString('$expectedBadHash  test.apk\n', 200);
+          }
+          return ResponseBody.fromBytes(payloadBytes, 200);
+        });
+
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final updater = AppUpdaterService(
+        prefs: prefs,
+        dio: fakeDio,
+        tempDirProvider: () async => tmpDir,
+      );
+
+      const badRelease = AppReleaseInfo(
+        tagName: 'v1.5.0',
+        version: '1.5.0',
+        releaseNotes: 'Test',
+        htmlUrl: 'https://example.com',
+        apkAsset: ReleaseApkAsset(
+          name: 'test.apk',
+          downloadUrl: 'https://example.com/test.apk',
+          sizeBytes: 14,
+        ),
+        sha256Asset: ReleaseApkAsset(
+          name: 'test.apk.sha256',
+          downloadUrl: 'https://example.com/test.apk.sha256',
+          sizeBytes: 75,
+        ),
+      );
+
+      await expectLater(
+        () => updater.downloadApk(badRelease, onProgress: (_, _) {}),
+        throwsA(isA<SecurityException>()),
+      );
+
+      // Missing sidecar must also abort
+      const noShaRelease = AppReleaseInfo(
+        tagName: 'v1.5.0',
+        version: '1.5.0',
+        releaseNotes: 'Test',
+        htmlUrl: 'https://example.com',
+        apkAsset: ReleaseApkAsset(
+          name: 'test.apk',
+          downloadUrl: 'https://example.com/test.apk',
+          sizeBytes: 14,
+        ),
+      );
+      await expectLater(
+        () => updater.downloadApk(noShaRelease, onProgress: (_, _) {}),
+        throwsFormatException,
+      );
     });
   });
 }

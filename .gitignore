@@ -48,6 +48,16 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# Android release signing secrets
+# Android release signing secrets & local env
 android/key.properties
 *.jks
+*.keystore
+.env
+.env.*
+
+# Local build outputs & temporary exports
+*.apk
+*.aab
+*.sha256
+exports/
+tmp/

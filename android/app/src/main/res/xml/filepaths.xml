@@ -1,21 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-path
-        name="external-path"
+    <!-- Scoped strictly to app-private cache/files for share_plus and in-app APK install -->
+    <cache-path
+        name="cache-path"
         path="." />
     <external-cache-path
         name="external-cache-path"
         path="." />
-    <external-files-path
-        name="external-files-path"
-        path="." />
     <files-path
         name="files_path"
-        path="." />
-    <cache-path
-        name="cache-path"
-        path="." />
-    <root-path
-        name="root"
         path="." />
 </paths>

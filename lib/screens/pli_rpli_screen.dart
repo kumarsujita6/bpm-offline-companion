@@ -1,9 +1,12 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../calculators/pli_rpli_calculator.dart';
 import '../calculators/small_savings_calculator.dart';
 import '../models/rates_config.dart';
+import '../models/saved_quote.dart';
+import '../services/local_data_repository.dart';
+import '../utils/indian_currency_formatter.dart';
 import '../widgets/age_or_dob_input.dart';
 import '../widgets/customer_summary_card.dart';
 
@@ -12,10 +15,18 @@ class PliRpliScreen extends StatefulWidget {
     super.key,
     required this.ratesConfig,
     this.initialCategoryFilter = 'ALL',
+    this.initialIsOdia = false,
+    this.officeFooter,
+    this.repository,
+    this.savedQuote,
   });
 
   final RatesConfig ratesConfig;
   final String initialCategoryFilter;
+  final bool initialIsOdia;
+  final String? officeFooter;
+  final LocalDataRepository? repository;
+  final SavedQuote? savedQuote;
 
   @override
   State<PliRpliScreen> createState() => _PliRpliScreenState();
@@ -30,13 +41,36 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
 
   int? _effectiveAge = 30;
   final TextEditingController _spouseAgeController = TextEditingController(text: '28');
-  final TextEditingController _saController = TextEditingController(text: '100000');
+  final TextEditingController _saController = TextEditingController(text: '1,00,000');
 
   int _selectedOption = 50;
 
   @override
   void initState() {
     super.initState();
+    final q = widget.savedQuote;
+    if (q != null && q.kind == 'pli_rpli') {
+      try {
+        _policyType = PolicyType.fromJsonKey(q.schemeKey);
+        _categoryFilter = _policyType.category;
+      } catch (_) {}
+      final modeKey = q.params['mode'] as String?;
+      if (modeKey != null) {
+        try {
+          _paymentMode = PaymentMode.fromJsonKey(modeKey);
+        } catch (_) {}
+      }
+      _effectiveAge = (q.params['age'] as num?)?.toInt() ?? 30;
+      if (q.params['spouseAge'] != null) {
+        _spouseAgeController.text = '${q.params['spouseAge']}';
+      }
+      if (q.params['option'] != null) {
+        _selectedOption = (q.params['option'] as num).toInt();
+      }
+      if (q.params['sumAssured'] != null) {
+        _saController.text = formatIndianNumber((q.params['sumAssured'] as num).round());
+      }
+    }
     _syncDefaultsForPolicy();
   }
 
@@ -54,7 +88,7 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
 
   int _parsedAge() => _effectiveAge ?? 30;
   int _parsedSpouseAge() => int.tryParse(_spouseAgeController.text.trim()) ?? 28;
-  double _parsedSa() => double.tryParse(_saController.text.trim()) ?? 100000;
+  double _parsedSa() => parseIndianAmount(_saController.text) ?? 100000;
 
   List<int> _validOptionsForCurrentInputs() {
     final cfg = widget.ratesConfig.premiumConfigs[_policyType]!;
@@ -102,10 +136,9 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
 
     final sa = _parsedSa();
     if (sa < cfg.minSumAssured || sa > cfg.maxSumAssured) {
-      _saController.text = '100000';
+      _saController.text = formatIndianNumber(100000);
     }
 
-    // Only switch away if neither the selected mode nor Monthly fallback exists.
     final hasSelected = cfg.tables[_paymentMode]?.isAvailable ?? false;
     final hasMonthly = cfg.tables[PaymentMode.monthly]?.isAvailable ?? false;
     if (!hasSelected && !hasMonthly) {
@@ -115,6 +148,75 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
       );
       _paymentMode = firstVerified;
     }
+  }
+
+  void _resetPrivacy() {
+    setState(() {
+      _saController.clear();
+    });
+  }
+
+  Future<void> _saveZeroPiiQuote(PliRpliResult result) async {
+    final repo = widget.repository;
+    if (repo == null) return;
+    final tagCtrl = TextEditingController();
+    final nickname = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Save Quote (Zero-PII)'),
+        content: TextField(
+          controller: tagCtrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Optional tag (no name/phone/policy no.)',
+            hintText: 'e.g. Gram Santosh Age 30',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, tagCtrl.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    tagCtrl.dispose();
+    if (nickname == null) return;
+
+    final summary = result.toSummary();
+    await repo.saveQuote(
+      SavedQuote(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        nickname: nickname,
+        kind: 'pli_rpli',
+        schemeKey: _policyType.jsonKey,
+        title: '${_policyType.category} • ${_policyType.shortName}',
+        params: {
+          'age': result.input.entryAge,
+          'spouseAge': result.input.spouseAge,
+          'option': result.input.selectedOption,
+          'sumAssured': result.input.sumAssured,
+          'mode': result.input.paymentMode.jsonKey,
+        },
+        payDisplay: summary.youPayDisplay,
+        getDisplay: summary.youGetDisplay,
+        quarterLabel: widget.ratesConfig.quarterLabel,
+        effectiveFrom: widget.ratesConfig.effectiveFrom,
+        createdAt: DateTime.now(),
+      ),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Quote saved offline (Zero-PII).'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   String _optionLabel(PolicyPremiumConfig cfg, int val) {
@@ -152,7 +254,7 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
 
     try {
       final age = _effectiveAge;
-      final sa = double.tryParse(_saController.text.trim());
+      final sa = parseIndianAmount(_saController.text);
       if (age == null) {
         validationError = 'Enter a valid Entry Age or Date of Birth.';
       } else if (age < cfg.minEntryAge || age > cfg.maxEntryAge) {
@@ -184,12 +286,20 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('PLI & RPLI Calculator'),
+        actions: [
+          if (result != null && result.isAvailable && widget.repository != null)
+            IconButton(
+              tooltip: 'Save Quote (Zero-PII)',
+              icon: const Icon(Icons.bookmark_add_outlined),
+              onPressed: () => _saveZeroPiiQuote(result!),
+            ),
+        ],
       ),
       body: ListView(
         physics: const BouncingScrollPhysics(
           parent: AlwaysScrollableScrollPhysics(),
         ),
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
           SegmentedButton<String>(
             segments: const [
@@ -212,7 +322,7 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
           const SizedBox(height: 12),
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -241,9 +351,9 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
                       });
                     },
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                   AgeOrDobInput(
-                    initialAge: 30,
+                    initialAge: _effectiveAge ?? 30,
                     ageLabel: _policyType == PolicyType.yugalSuraksha
                         ? 'Proponent Age (Next Bday)'
                         : 'Entry Age (Next Bday)',
@@ -272,7 +382,7 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
                       onChanged: (_) => setState(() {}),
                     ),
                   ],
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                   if (validOptions.isNotEmpty)
                     DropdownButtonFormField<int>(
                       initialValue: activeOption,
@@ -292,49 +402,57 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
                         if (v != null) setState(() => _selectedOption = v);
                       },
                     ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: _saController,
                     keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    inputFormatters: [IndianCurrencyInputFormatter()],
                     decoration: InputDecoration(
                       labelText: 'Sum Assured (₹)',
                       prefixText: '₹ ',
                       helperText:
                           'Min ${formatInr(cfg.minSumAssured)} • Max ${formatInr(cfg.maxSumAssured)}',
                       border: const OutlineInputBorder(),
+                      isDense: true,
                     ),
                     onChanged: (_) => setState(() {}),
                   ),
                   const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      if (cfg.minSumAssured <= 10000) 10000,
-                      20000,
-                      50000,
-                      100000,
-                      200000,
-                      500000,
-                    ]
-                        .map(
-                          (sa) => ActionChip(
-                            label: Text(formatInr(sa)),
-                            onPressed: () => setState(() => _saController.text = '$sa'),
-                          ),
-                        )
-                        .toList(),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        if (cfg.minSumAssured <= 10000) 10000,
+                        20000,
+                        50000,
+                        100000,
+                        200000,
+                        500000,
+                      ]
+                          .map(
+                            (sa) => Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ActionChip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(formatInr(sa)),
+                                onPressed: () => setState(
+                                  () => _saController.text = formatIndianNumber(sa),
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                   Text(
                     'Payment Mode',
                     style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Wrap(
                     spacing: 8,
-                    runSpacing: 8,
+                    runSpacing: 6,
                     children: PaymentMode.values.map((m) {
                       final hasTable = cfg.tables[m]?.isAvailable ?? false;
                       final hasMonthlyFallback =
@@ -361,7 +479,7 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           if (validationError != null)
             Card(
               color: cs.errorContainer,
@@ -459,6 +577,10 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
             CustomerSummaryCard(
               summary: result.toSummary(),
               quarterLabel: widget.ratesConfig.quarterLabel,
+              effectiveFrom: widget.ratesConfig.effectiveFrom,
+              officeFooter: widget.officeFooter,
+              initialIsOdia: widget.initialIsOdia,
+              onResetRequested: _resetPrivacy,
             ),
           ],
         ],

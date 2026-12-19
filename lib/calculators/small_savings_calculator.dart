@@ -53,11 +53,11 @@ class RdResult {
     ];
     if (isDiscontinuedRisk) {
       notesEn.add('Warning: More than 4 defaults discontinuates the RD account (needs revival).');
-      notesOr.add('ସତର୍କତା: ୪ ରୁ ଅଧିକ ଡିଫଲ୍ଟ ହେଲେ ଆରଡି ଖାତା ବନ୍ଦ ହୋଇଯାଏ।');
+      notesOr.add('ସତର୍କତା: 4 ରୁ ଅଧିକ ଡିଫଲ୍ଟ ହେଲେ ଆରଡି ଖାତା ବନ୍ଦ ହୋଇଯାଏ।');
     }
     return CalculationSummary(
       titleEn: '5-Year Recurring Deposit (RD)',
-      titleOr: '୫-ବର୍ଷୀୟ ରେକରିଂ ଡିପୋଜିଟ୍ (RD)',
+      titleOr: '5-ବର୍ଷୀୟ ରେକରିଂ ଡିପୋଜିଟ (RD)',
       subtitleEn: '${formatInr(monthlyDeposit)}/month for $months months',
       subtitleOr: 'ମାସିକ ${formatInr(monthlyDeposit)} ($months ମାସ)',
       rateBadge: '${interestRate.toStringAsFixed(1)}% p.a.',
@@ -71,7 +71,7 @@ class RdResult {
       gainLabelOr: 'ମୋଟ ସୁଧ',
       gainDisplay: '+${formatInr(interestEarned.round())}',
       tenureDisplayEn: '5 Years ($months Months)',
-      tenureDisplayOr: '୫ ବର୍ଷ ($months ମାସ)',
+      tenureDisplayOr: '5 ବର୍ଷ ($months ମାସ)',
       breakdownRows: [
         BreakdownRow(
           labelEn: 'Monthly Deposit',
@@ -171,7 +171,7 @@ class SsaPpfResult {
         : 'Public Provident Fund (PPF)';
     final titleOr = isSsa
         ? 'ସୁକନ୍ୟା ସମୃଦ୍ଧି ଯୋଜନା (SSA)'
-        : 'ପବ୍ଲିକ୍ ପ୍ରୋଭିଡେଣ୍ଟ ଫଣ୍ଡ୍ (PPF)';
+        : 'ପବ୍ଲିକ ପ୍ରୋଭିଡେଣ୍ଟ ଫଣ୍ଡ (PPF)';
     return CalculationSummary(
       titleEn: titleEn,
       titleOr: titleOr,
@@ -195,12 +195,12 @@ class SsaPpfResult {
           ? '15-Yr Deposit • 21-Yr Maturity'
           : '$maturityYears Years',
       tenureDisplayOr: isSsa
-          ? '୧୫ ବର୍ଷ ଜମା • ୨୧ ବର୍ଷ ପରିପକ୍ୱତା'
+          ? '15 ବର୍ଷ ଜମା • 21 ବର୍ଷ ପରିପକ୍ୱତା'
           : '$maturityYears ବର୍ଷ',
       breakdownRows: [
         BreakdownRow(
           labelEn: 'Annual Deposit (Years 1-$depositYears)',
-          labelOr: 'ବାର୍ଷିକ ଜମା (୧-$depositYears ବର୍ଷ)',
+          labelOr: 'ବାର୍ଷିକ ଜମା (1-$depositYears ବର୍ଷ)',
           value: formatInr(annualAmt),
         ),
         BreakdownRow(
@@ -258,7 +258,7 @@ class TdResult {
   CalculationSummary toSummary() {
     return CalculationSummary(
       titleEn: '$tenureYears-Year Time Deposit (TD)',
-      titleOr: '$tenureYears-ବର୍ଷୀୟ ଟାଇମ୍ ଡିପୋଜିଟ୍ (TD)',
+      titleOr: '$tenureYears-ବର୍ଷୀୟ ଟାଇମ ଡିପୋଜିଟ (TD)',
       subtitleEn: 'Principal ${formatInr(principal)} • Annual Payout',
       subtitleOr: 'ମୂଳଧନ ${formatInr(principal)} • ବାର୍ଷିକ ସୁଧ',
       rateBadge: '${interestRate.toStringAsFixed(1)}% p.a.',
@@ -332,7 +332,7 @@ class MisScssResult {
       titleEn: isScss ? 'Senior Citizens Savings (SCSS)' : 'Monthly Income Scheme (MIS)',
       titleOr: isScss ? 'ବରିଷ୍ଠ ନାଗରିକ ସଞ୍ଚୟ ଯୋଜନା (SCSS)' : 'ମାସିକ ଆୟ ଯୋଜନା (MIS)',
       subtitleEn: 'Deposit ${formatInr(principal)} • 5-Year Tenure',
-      subtitleOr: 'ଜମା ${formatInr(principal)} • ୫ ବର୍ଷ ଅବଧି',
+      subtitleOr: 'ଜମା ${formatInr(principal)} • 5 ବର୍ଷ ଅବଧି',
       rateBadge: '${interestRate.toStringAsFixed(1)}% p.a.',
       youPayLabelEn: 'One-time Deposit',
       youPayLabelOr: 'ମୂଳ ଜମା',
@@ -341,10 +341,10 @@ class MisScssResult {
       youGetLabelOr: isScss ? 'ତ୍ରୈମାସିକ ଆୟ' : 'ମାସିକ ଆୟ',
       youGetDisplay: '${formatInr(periodicPayout.round())}/$periodUnitEn',
       gainLabelEn: '5-Yr Total Interest',
-      gainLabelOr: '୫ ବର୍ଷ ମୋଟ ସୁଧ',
+      gainLabelOr: '5 ବର୍ଷ ମୋଟ ସୁଧ',
       gainDisplay: '+${formatInr(totalInterest5Years.round())}',
       tenureDisplayEn: '5 Years',
-      tenureDisplayOr: '୫ ବର୍ଷ',
+      tenureDisplayOr: '5 ବର୍ଷ',
       breakdownRows: [
         BreakdownRow(
           labelEn: 'Principal Deposited',
@@ -364,7 +364,7 @@ class MisScssResult {
         ),
         BreakdownRow(
           labelEn: 'Total Interest (5 Years)',
-          labelOr: 'ମୋଟ ସୁଧ (୫ ବର୍ଷ)',
+          labelOr: 'ମୋଟ ସୁଧ (5 ବର୍ଷ)',
           value: formatInr(totalInterest5Years.round()),
         ),
         BreakdownRow(
@@ -399,19 +399,19 @@ class NscResult {
       titleEn: 'National Savings Certificate (NSC VIII)',
       titleOr: 'ଜାତୀୟ ସଞ୍ଚୟ ପ୍ରମାଣପତ୍ର (NSC)',
       subtitleEn: '5-Year Lock-in • Annual Compounding',
-      subtitleOr: '୫-ବର୍ଷୀୟ • ବାର୍ଷିକ ଚକ୍ରବୃଦ୍ଧି',
+      subtitleOr: '5-ବର୍ଷୀୟ • ବାର୍ଷିକ ଚକ୍ରବୃଦ୍ଧି',
       rateBadge: '${interestRate.toStringAsFixed(1)}% p.a.',
       youPayLabelEn: 'Investment',
       youPayLabelOr: 'ଜମା ରାଶି',
       youPayDisplay: formatInr(principal),
       youGetLabelEn: 'Maturity (5 yrs)',
-      youGetLabelOr: 'ପରିପକ୍ୱତା (୫ ବର୍ଷ)',
+      youGetLabelOr: 'ପରିପକ୍ୱତା (5 ବର୍ଷ)',
       youGetDisplay: formatInr(maturityValue.round()),
       gainLabelEn: 'Total Interest',
       gainLabelOr: 'ମୋଟ ସୁଧ',
       gainDisplay: '+${formatInr(totalInterest.round())}',
       tenureDisplayEn: '5 Years',
-      tenureDisplayOr: '୫ ବର୍ଷ',
+      tenureDisplayOr: '5 ବର୍ଷ',
       breakdownRows: [
         BreakdownRow(labelEn: 'Principal', labelOr: 'ମୂଳଧନ', value: formatInr(principal)),
         BreakdownRow(
@@ -439,7 +439,7 @@ class NscResult {
           )
           .toList(),
       notesEn: const ['Years 1-4 accrued interest is eligible for Section 80C reinvestment deduction.'],
-      notesOr: const ['ପ୍ରଥମ ୪ ବର୍ଷର ସୁଧ ଧାରା 80C ଅଧୀନରେ ଟିକସ ଛାଡ଼ ଯୋଗ୍ୟ।'],
+      notesOr: const ['ପ୍ରଥମ 4 ବର୍ଷର ସୁଧ ଧାରା 80C ଅଧୀନରେ ଟିକସ ଛାଡ଼ ଯୋଗ୍ୟ।'],
     );
   }
 }
@@ -475,7 +475,7 @@ class KvpResult {
       youPayLabelOr: 'ଜମା ରାଶି',
       youPayDisplay: formatInr(principal),
       youGetLabelEn: 'Maturity (2x)',
-      youGetLabelOr: 'ପରିପକ୍ୱତା (୨ ଗୁଣ)',
+      youGetLabelOr: 'ପରିପକ୍ୱତା (2 ଗୁଣ)',
       youGetDisplay: formatInr(maturityValue.round()),
       gainLabelEn: 'Interest Earned',
       gainLabelOr: 'ମୋଟ ସୁଧ',
@@ -487,7 +487,7 @@ class KvpResult {
         BreakdownRow(labelEn: 'Doubling Period', labelOr: 'ଦୁଇଗୁଣ ଅବଧି', value: periodEn),
         BreakdownRow(
           labelEn: 'Maturity Amount (2x)',
-          labelOr: 'ପରିପକ୍ୱତା ରାଶି (୨x)',
+          labelOr: 'ପରିପକ୍ୱତା ରାଶି (2x)',
           value: formatInr(maturityValue.round()),
           isHighlighted: true,
         ),
@@ -546,7 +546,7 @@ class SbResult {
         ),
       ],
       notesEn: const ['Calculated on minimum balance between 10th and end of each month; credited annually.'],
-      notesOr: const ['ପ୍ରତି ମାସ ୧୦ ତାରିଖରୁ ଶେଷ ପର୍ଯ୍ୟନ୍ତ ସର୍ବନିମ୍ନ ଜମା ଉପରେ ବାର୍ଷିକ ସୁଧ ଦିଆଯାଏ।'],
+      notesOr: const ['ପ୍ରତି ମାସ 10 ତାରିଖରୁ ଶେଷ ପର୍ଯ୍ୟନ୍ତ ସର୍ବନିମ୍ନ ଜମା ଉପରେ ବାର୍ଷିକ ସୁଧ ଦିଆଯାଏ।'],
     );
   }
 }
@@ -624,11 +624,11 @@ class SmallSavingsCalculator {
       'Deposits apply for Years 1-15; corpus compounds through Year 21.',
     ];
     final warningsOr = <String>[
-      'ପ୍ରଥମ ୧୫ ବର୍ଷ ଜମା ଏବଂ ୨୧ ବର୍ଷରେ ପରିପକ୍ୱତା।',
+      'ପ୍ରଥମ 15 ବର୍ଷ ଜମା ଏବଂ 21 ବର୍ଷରେ ପରିପକ୍ୱତା।',
     ];
     if (annualTotal < 250 || annualTotal > 150000) {
       warningsEn.add('Official SSA annual limit is ₹250 to ₹1,50,000.');
-      warningsOr.add('ସରକାରୀ ସୀମା: ବାର୍ଷିକ ₹୨୫୦ ରୁ ₹୧,୫୦,୦୦୦।');
+      warningsOr.add('ସରକାରୀ ସୀମା: ବାର୍ଷିକ ₹250 ରୁ ₹1,50,000।');
     }
     return _simulateAnnualCompoundedScheme(
       isSsa: true,
@@ -653,11 +653,11 @@ class SmallSavingsCalculator {
       'Interest is calculated on lowest balance between 5th and end of month.',
     ];
     final warningsOr = <String>[
-      'ପ୍ରତି ମାସ ୫ ତାରିଖରୁ ଶେଷ ପର୍ଯ୍ୟନ୍ତ ସର୍ବନିମ୍ନ ଜମା ଉପରେ ସୁଧ ହିସାବ ହୁଏ।',
+      'ପ୍ରତି ମାସ 5 ତାରିଖରୁ ଶେଷ ପର୍ଯ୍ୟନ୍ତ ସର୍ବନିମ୍ନ ଜମା ଉପରେ ସୁଧ ହିସାବ ହୁଏ।',
     ];
     if (annualTotal < 500 || annualTotal > 150000) {
       warningsEn.add('Official PPF annual limit is ₹500 to ₹1,50,000.');
-      warningsOr.add('ସରକାରୀ ସୀମା: ବାର୍ଷିକ ₹୫୦୦ ରୁ ₹୧,୫୦,୦୦୦।');
+      warningsOr.add('ସରକାରୀ ସୀମା: ବାର୍ଷିକ ₹500 ରୁ ₹1,50,000।');
     }
     return _simulateAnnualCompoundedScheme(
       isSsa: false,
@@ -763,7 +763,7 @@ class SmallSavingsCalculator {
       'Interest is paid monthly; principal returned after 5 years.',
     ];
     final warningsOr = <String>[
-      'ପ୍ରତି ମାସ ସୁଧ ମିଳେ; ୫ ବର୍ଷ ପରେ ମୂଳଧନ ଫେରସ୍ତ।',
+      'ପ୍ରତି ମାସ ସୁଧ ମିଳେ; 5 ବର୍ଷ ପରେ ମୂଳଧନ ଫେରସ୍ତ।',
     ];
     if (principal > maxLimit) {
       warningsEn.add('Exceeds official MIS limit (${formatInr(maxLimit)}).');
@@ -794,11 +794,11 @@ class SmallSavingsCalculator {
       'Interest is paid quarterly; eligible for age 60+ (or 55+ retired).',
     ];
     final warningsOr = <String>[
-      'ପ୍ରତି ତିନି ମାସରେ ସୁଧ ମିଳେ; ୬୦+ ବର୍ଷ ନାଗରିକଙ୍କ ପାଇଁ।',
+      'ପ୍ରତି ତିନି ମାସରେ ସୁଧ ମିଳେ; 60+ ବର୍ଷ ନାଗରିକଙ୍କ ପାଇଁ।',
     ];
     if (principal > 3000000) {
       warningsEn.add('Exceeds official SCSS maximum deposit limit (₹30,00,000).');
-      warningsOr.add('ସରକାରୀ SCSS ସୀମା (₹୩୦,୦୦,୦୦୦) ଠାରୁ ଅଧିକ।');
+      warningsOr.add('ସରକାରୀ SCSS ସୀମା (₹30,00,000) ଠାରୁ ଅଧିକ।');
     }
     return MisScssResult(
       isScss: true,

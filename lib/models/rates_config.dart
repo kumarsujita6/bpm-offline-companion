@@ -33,7 +33,7 @@ enum PolicyType {
   gramSantosh('gram_santosh', 'RPLI', 'Gram Santosh (Endowment)', 'ଗ୍ରାମ ସନ୍ତୋଷ (ଏଣ୍ଡାଓମେଣ୍ଟ)'),
   gramSuraksha('gram_suraksha', 'RPLI', 'Gram Suraksha (Whole Life)', 'ଗ୍ରାମ ସୁରକ୍ଷା (ଆଜୀବନ ବୀମା)'),
   gramSumangal('gram_sumangal', 'RPLI', 'Gram Sumangal (Money-Back)', 'ଗ୍ରାମ ସୁମଙ୍ଗଳ (ମନି-ବ୍ୟାକ୍)'),
-  gramPriya('gram_priya', 'RPLI', 'Gram Priya (10-Yr Money-Back)', 'ଗ୍ରାମ ପ୍ରିୟା (୧୦ ବର୍ଷ ମନି-ବ୍ୟାକ୍)');
+  gramPriya('gram_priya', 'RPLI', 'Gram Priya (10-Yr Money-Back)', 'ଗ୍ରାମ ପ୍ରିୟା (10 ବର୍ଷ ମନି-ବ୍ୟାକ୍)');
 
   const PolicyType(this.jsonKey, this.category, this.labelEn, this.labelOr);
 
@@ -42,10 +42,105 @@ enum PolicyType {
   final String labelEn;
   final String labelOr;
 
+  /// Concise display label used in Rate Manager inputs so names never clip.
+  String get shortName => switch (this) {
+        PolicyType.santosh => 'PLI Santosh',
+        PolicyType.suraksha => 'PLI Suraksha',
+        PolicyType.sumangal => 'PLI Sumangal',
+        PolicyType.yugalSuraksha => 'PLI Yugal',
+        PolicyType.gramSantosh => 'Gram Santosh',
+        PolicyType.gramSuraksha => 'Gram Suraksha',
+        PolicyType.gramSumangal => 'Gram Sumangal',
+        PolicyType.gramPriya => 'Gram Priya',
+      };
+
   static PolicyType fromJsonKey(String key) {
     return PolicyType.values.firstWhere(
       (t) => t.jsonKey == key,
       orElse: () => throw FormatException('Unknown policy type: $key'),
+    );
+  }
+}
+
+/// One changed field shown in the "What Changed" diff preview sheet.
+class RateDiffEntry {
+  const RateDiffEntry({
+    required this.label,
+    required this.oldValue,
+    required this.newValue,
+  });
+
+  final String label;
+  final String oldValue;
+  final String newValue;
+}
+
+/// Scheme rules metadata shown in the offline Quick-Reference Cheat Sheet.
+class QuickReferenceScheme {
+  const QuickReferenceScheme({
+    required this.key,
+    required this.title,
+    required this.limits,
+    required this.tenure,
+    required this.lockIn,
+    required this.prematureClosure,
+    required this.nomination,
+    required this.eligibility,
+  });
+
+  final String key;
+  final String title;
+  final String limits;
+  final String tenure;
+  final String lockIn;
+  final String prematureClosure;
+  final String nomination;
+  final String eligibility;
+
+  factory QuickReferenceScheme.fromJson(String key, Map<String, dynamic> json) {
+    return QuickReferenceScheme(
+      key: key,
+      title: _reqNonEmptyString(json, 'title'),
+      limits: _reqNonEmptyString(json, 'limits'),
+      tenure: _reqNonEmptyString(json, 'tenure'),
+      lockIn: _reqNonEmptyString(json, 'lock_in'),
+      prematureClosure: _reqNonEmptyString(json, 'premature_closure'),
+      nomination: _reqNonEmptyString(json, 'nomination'),
+      eligibility: _reqNonEmptyString(json, 'eligibility'),
+    );
+  }
+}
+
+/// TD Commission BPM incentive percentages loaded from schema v2 `rules`.
+class TdIncentiveRules {
+  const TdIncentiveRules({
+    this.oneYearPercent = 0.5,
+    this.twoYearPercent = 1.0,
+    this.threeYearPercent = 1.0,
+    this.fiveYearPercent = 2.0,
+  });
+
+  final double oneYearPercent;
+  final double twoYearPercent;
+  final double threeYearPercent;
+  final double fiveYearPercent;
+
+  double rateForYears(int years) {
+    return switch (years) {
+      1 => oneYearPercent,
+      2 => twoYearPercent,
+      3 => threeYearPercent,
+      5 => fiveYearPercent,
+      _ => throw ArgumentError.value(years, 'years', 'TD tenure must be 1, 2, 3, or 5 years'),
+    };
+  }
+
+  factory TdIncentiveRules.fromJson(Map<String, dynamic> json) {
+    return TdIncentiveRules(
+      oneYearPercent: _reqRange(json, '1_yr', min: 0, max: 20),
+      twoYearPercent: _reqRange(json, '2_yr', min: 0, max: 20),
+      threeYearPercent: _reqRange(json, '3_yr', min: 0, max: 20),
+      fiveYearPercent: _reqRange(json, '5_yr', min: 0, max: 20),
     );
   }
 }
@@ -162,13 +257,13 @@ class SmallSavingsRates {
     return SmallSavingsRates(
       sbRate: _reqRate(sb, 'rate'),
       rdRate: _reqRate(rd, 'rate'),
-      rdRebate6To11Per100: _reqNonNeg(rdRebate, '6_to_11_months'),
-      rdRebate12Per100: _reqNonNeg(rdRebate, '12_months'),
-      rdDefaultFeePer100PerMonth: _reqNonNeg(rd, 'default_fee_per_100_per_month'),
-      rdMaxDefaultsAllowed: _reqInt(rd, 'max_defaults_allowed', min: 1),
+      rdRebate6To11Per100: _reqRange(rdRebate, '6_to_11_months', min: 0, max: 500),
+      rdRebate12Per100: _reqRange(rdRebate, '12_months', min: 0, max: 500),
+      rdDefaultFeePer100PerMonth: _reqRange(rd, 'default_fee_per_100_per_month', min: 0, max: 100),
+      rdMaxDefaultsAllowed: _reqInt(rd, 'max_defaults_allowed', min: 1, max: 24),
       ssaRate: _reqRate(ssa, 'rate'),
-      ssaDepositYears: _reqInt(ssa, 'deposit_years', min: 1),
-      ssaMaturityYears: _reqInt(ssa, 'maturity_years', min: 1),
+      ssaDepositYears: _reqInt(ssa, 'deposit_years', min: 1, max: 30),
+      ssaMaturityYears: _reqInt(ssa, 'maturity_years', min: 1, max: 40),
       td1Yr: _reqRate(td, '1_yr'),
       td2Yr: _reqRate(td, '2_yr'),
       td3Yr: _reqRate(td, '3_yr'),
@@ -178,7 +273,7 @@ class SmallSavingsRates {
       ppfRate: _reqRate(ppf, 'rate'),
       nscRate: _reqRate(nsc, 'rate'),
       kvpRate: _reqRate(kvp, 'rate'),
-      kvpDoublingMonths: _reqInt(kvp, 'doubling_months', min: 12),
+      kvpDoublingMonths: _reqInt(kvp, 'doubling_months', min: 24, max: 240),
     );
   }
 
@@ -262,16 +357,20 @@ class PliRpliRules {
 
     final modalMap = <PaymentMode, double>{};
     for (final mode in PaymentMode.values) {
-      modalMap[mode] = _reqNonNeg(modal, mode.jsonKey);
+      modalMap[mode] = _reqRange(modal, mode.jsonKey, min: 0, max: 20);
     }
 
     final sched = <int, int>{};
     for (final entry in schedRaw.entries) {
       final k = int.tryParse(entry.key);
-      if (k == null || entry.value is! num) {
+      if (k == null || entry.value is! num || !(entry.value as num).isFinite) {
         throw const FormatException('Invalid yugal_suraksha_age_diff_addition entry');
       }
-      sched[k] = (entry.value as num).toInt();
+      final add = (entry.value as num).toInt();
+      if (add < 0 || add > 30) {
+        throw FormatException('Out-of-bounds yugal_suraksha_age_diff_addition value: $add');
+      }
+      sched[k] = add;
     }
 
     final eligibleRaw = tb['eligible_types'];
@@ -280,16 +379,19 @@ class PliRpliRules {
     }
 
     return PliRpliRules(
-      year1GstPercent: _reqNonNeg(gst, 'year_1_percent'),
-      year2PlusGstPercent: _reqNonNeg(gst, 'year_2_plus_percent'),
+      year1GstPercent: _reqRange(gst, 'year_1_percent', min: 0, max: 30),
+      year2PlusGstPercent: _reqRange(gst, 'year_2_plus_percent', min: 0, max: 30),
       gstNote: (gst['note'] as String?) ?? '',
       modalRebatePercent: modalMap,
-      standardHighSaRebatePer20kMonthly: _reqNonNeg(highSa, 'standard_per_20000_monthly'),
-      yugalAt40kRebateMonthly: _reqNonNeg(highSa, 'yugal_suraksha_at_40000_monthly'),
-      yugalPerExtra10kRebateMonthly: _reqNonNeg(highSa, 'yugal_suraksha_per_extra_10000_monthly'),
-      terminalBonusPer10kSa: _reqNonNeg(tb, 'per_10000_sa'),
-      terminalBonusMaxCap: _reqNonNeg(tb, 'max_cap'),
-      terminalBonusMinTermYears: _reqInt(tb, 'min_term_years', min: 1),
+      standardHighSaRebatePer20kMonthly:
+          _reqRange(highSa, 'standard_per_20000_monthly', min: 0, max: 100),
+      yugalAt40kRebateMonthly:
+          _reqRange(highSa, 'yugal_suraksha_at_40000_monthly', min: 0, max: 100),
+      yugalPerExtra10kRebateMonthly:
+          _reqRange(highSa, 'yugal_suraksha_per_extra_10000_monthly', min: 0, max: 100),
+      terminalBonusPer10kSa: _reqRange(tb, 'per_10000_sa', min: 0, max: 500),
+      terminalBonusMaxCap: _reqRange(tb, 'max_cap', min: 0, max: 10000),
+      terminalBonusMinTermYears: _reqInt(tb, 'min_term_years', min: 1, max: 50),
       terminalBonusEligibleTypes: eligibleRaw.map((e) => e.toString()).toSet(),
       yugalAgeDiffAddition: sched,
     );
@@ -342,10 +444,11 @@ class PremiumModeTable {
       final inner = <int, double>{};
       for (final colEntry in (ageEntry.value as Map<String, dynamic>).entries) {
         final col = int.tryParse(colEntry.key);
-        if (col == null || colEntry.value is! num) {
-          throw FormatException('Invalid column value for age $age: ${colEntry.key}');
+        final v = colEntry.value;
+        if (col == null || v is! num || !v.isFinite || v <= 0 || v > 1000) {
+          throw FormatException('Invalid column value for age $age: ${colEntry.key}=$v');
         }
-        inner[col] = (colEntry.value as num).toDouble();
+        inner[col] = v.toDouble();
       }
       parsed[age] = inner;
     }
@@ -415,12 +518,12 @@ class PolicyPremiumConfig {
       category: (json['category'] as String?) ?? '',
       termMode: (json['term_mode'] as String?) ?? '',
       options: optionsRaw.map((e) => (e as num).toInt()).toList(),
-      minEntryAge: _reqInt(json, 'min_entry_age', min: 1),
-      maxEntryAge: _reqInt(json, 'max_entry_age', min: 1),
+      minEntryAge: _reqInt(json, 'min_entry_age', min: 1, max: 80),
+      maxEntryAge: _reqInt(json, 'max_entry_age', min: 1, max: 80),
       maxMaturityAge: (json['max_maturity_age'] as num?)?.toInt(),
       maturityAge: (json['maturity_age'] as num?)?.toInt(),
-      minSumAssured: _reqInt(json, 'min_sum_assured', min: 1000),
-      maxSumAssured: _reqInt(json, 'max_sum_assured', min: 1000),
+      minSumAssured: _reqInt(json, 'min_sum_assured', min: 1000, max: 10000000),
+      maxSumAssured: _reqInt(json, 'max_sum_assured', min: 1000, max: 50000000),
       note: json['note'] as String?,
       survivalBenefits: survivalParsed,
       tables: parsedTables,
@@ -428,41 +531,110 @@ class PolicyPremiumConfig {
   }
 }
 
-/// Complete offline rates configuration loaded from SharedPreferences.
+/// Complete offline rates configuration loaded from SharedPreferences (supports v1 & v2).
 class RatesConfig {
   const RatesConfig({
     required this.schemaVersion,
     required this.quarterLabel,
+    required this.effectiveFrom,
+    required this.effectiveTo,
     required this.lastVerifiedDate,
+    required this.sourceCircular,
+    required this.gstCircularNote,
     required this.smallSavings,
+    required this.tdIncentiveRules,
+    required this.quickReference,
     required this.pliRpliRules,
     required this.bonusRates,
     required this.premiumConfigs,
     required this.rawJson,
   });
 
+  static const int currentSchemaVersion = 2;
+
   final int schemaVersion;
   final String quarterLabel;
+  final String effectiveFrom;
+  final String effectiveTo;
   final String lastVerifiedDate;
+  final String sourceCircular;
+  final String gstCircularNote;
   final SmallSavingsRates smallSavings;
+  final TdIncentiveRules tdIncentiveRules;
+  final Map<String, QuickReferenceScheme> quickReference;
   final PliRpliRules pliRpliRules;
   final Map<PolicyType, double> bonusRates;
   final Map<PolicyType, PolicyPremiumConfig> premiumConfigs;
   final Map<String, dynamic> rawJson;
 
-  /// Parses and validates a decoded JSON object; throws [FormatException] on invalid schema.
+  /// Parses and strictly validates schema v1 (legacy cached) or v2 JSON.
   factory RatesConfig.fromJson(Map<String, dynamic> json) {
-    final schemaVersion = _reqInt(json, 'schema_version', min: 1);
+    final schemaVersion = _reqInt(json, 'schema_version', min: 1, max: currentSchemaVersion);
     final quarterLabel = _reqNonEmptyString(json, 'quarter_label');
-    final lastVerifiedDate = _reqNonEmptyString(json, 'last_verified_date');
+    final lastVerifiedDate = _reqIsoDate(json, 'last_verified_date');
     final smallSavings = SmallSavingsRates.fromJson(_reqMap(json, 'small_savings'));
     final rules = PliRpliRules.fromJson(_reqMap(json, 'pli_rpli_rules'));
+
+    // Top-level schema v2 metadata with backward-compatible inference for v1 payloads.
+    final String effectiveFrom;
+    final String effectiveTo;
+    final String sourceCircular;
+    final String gstCircularNote;
+
+    if (schemaVersion >= 2) {
+      effectiveFrom = _reqIsoDate(json, 'effective_from');
+      effectiveTo = _reqIsoDate(json, 'effective_to');
+      final fromDt = DateTime.parse(effectiveFrom);
+      final toDt = DateTime.parse(effectiveTo);
+      if (toDt.isBefore(fromDt)) {
+        throw FormatException(
+          'effective_to ($effectiveTo) cannot be before effective_from ($effectiveFrom)',
+        );
+      }
+      sourceCircular = _reqNonEmptyString(json, 'source_circular');
+      gstCircularNote = _reqNonEmptyString(json, 'gst_circular_note');
+    } else {
+      final inferred = _inferQuarterBounds(quarterLabel, lastVerifiedDate);
+      effectiveFrom = _optionalIsoDate(json, 'effective_from') ?? inferred.$1;
+      effectiveTo = _optionalIsoDate(json, 'effective_to') ?? inferred.$2;
+      final sources = json['sources'];
+      sourceCircular = (json['source_circular'] as String?)?.trim().isNotEmpty == true
+          ? (json['source_circular'] as String).trim()
+          : (sources is Map<String, dynamic> && sources['small_savings'] is String)
+              ? (sources['small_savings'] as String).trim()
+              : 'India Post / Ministry of Finance Small Savings Notification';
+      gstCircularNote = (json['gst_circular_note'] as String?)?.trim().isNotEmpty == true
+          ? (json['gst_circular_note'] as String).trim()
+          : rules.gstNote;
+    }
+
+    TdIncentiveRules tdIncentiveRules = const TdIncentiveRules();
+    final quickRef = <String, QuickReferenceScheme>{};
+    final v2Rules = json['rules'];
+    if (v2Rules is Map<String, dynamic>) {
+      if (v2Rules['td_incentive_percent'] is Map<String, dynamic>) {
+        tdIncentiveRules = TdIncentiveRules.fromJson(
+          v2Rules['td_incentive_percent'] as Map<String, dynamic>,
+        );
+      }
+      if (v2Rules['quick_reference'] is Map<String, dynamic>) {
+        final qrMap = v2Rules['quick_reference'] as Map<String, dynamic>;
+        for (final entry in qrMap.entries) {
+          if (entry.value is Map<String, dynamic>) {
+            quickRef[entry.key] = QuickReferenceScheme.fromJson(
+              entry.key,
+              entry.value as Map<String, dynamic>,
+            );
+          }
+        }
+      }
+    }
 
     final bonusRaw = _reqMap(json, 'pli_rpli_bonus_rates');
     final bonuses = <PolicyType, double>{};
     for (final type in PolicyType.values) {
       final entry = _reqMap(bonusRaw, type.jsonKey);
-      bonuses[type] = _reqNonNeg(entry, 'bonus_per_1000');
+      bonuses[type] = _reqRange(entry, 'bonus_per_1000', min: 0, max: 250);
     }
 
     final tablesRaw = _reqMap(json, 'pli_rpli_premium_tables');
@@ -474,8 +646,14 @@ class RatesConfig {
     return RatesConfig(
       schemaVersion: schemaVersion,
       quarterLabel: quarterLabel,
+      effectiveFrom: effectiveFrom,
+      effectiveTo: effectiveTo,
       lastVerifiedDate: lastVerifiedDate,
+      sourceCircular: sourceCircular,
+      gstCircularNote: gstCircularNote,
       smallSavings: smallSavings,
+      tdIncentiveRules: tdIncentiveRules,
+      quickReference: Map<String, QuickReferenceScheme>.unmodifiable(quickRef),
       pliRpliRules: rules,
       bonusRates: bonuses,
       premiumConfigs: configs,
@@ -492,24 +670,79 @@ class RatesConfig {
     return RatesConfig.fromJson(decoded);
   }
 
+  /// Computes a human-readable diff between [previous] and this config for preview sheets.
+  List<RateDiffEntry> diffFrom(RatesConfig previous) {
+    final changes = <RateDiffEntry>[];
+    void addIfChanged(String label, Object oldVal, Object newVal) {
+      if (oldVal.toString() != newVal.toString()) {
+        changes.add(RateDiffEntry(
+          label: label,
+          oldValue: oldVal.toString(),
+          newValue: newVal.toString(),
+        ));
+      }
+    }
+
+    addIfChanged('Quarter Label', previous.quarterLabel, quarterLabel);
+    addIfChanged('Effective From', previous.effectiveFrom, effectiveFrom);
+    addIfChanged('Effective To', previous.effectiveTo, effectiveTo);
+    addIfChanged('Verified Date', previous.lastVerifiedDate, lastVerifiedDate);
+
+    final oldS = previous.smallSavings;
+    final newS = smallSavings;
+    addIfChanged('SB (%)', oldS.sbRate, newS.sbRate);
+    addIfChanged('5-Yr RD (%)', oldS.rdRate, newS.rdRate);
+    addIfChanged('SSA (%)', oldS.ssaRate, newS.ssaRate);
+    addIfChanged('1-Yr TD (%)', oldS.td1Yr, newS.td1Yr);
+    addIfChanged('2-Yr TD (%)', oldS.td2Yr, newS.td2Yr);
+    addIfChanged('3-Yr TD (%)', oldS.td3Yr, newS.td3Yr);
+    addIfChanged('5-Yr TD (%)', oldS.td5Yr, newS.td5Yr);
+    addIfChanged('MIS (%)', oldS.misRate, newS.misRate);
+    addIfChanged('SCSS (%)', oldS.scssRate, newS.scssRate);
+    addIfChanged('PPF (%)', oldS.ppfRate, newS.ppfRate);
+    addIfChanged('NSC (%)', oldS.nscRate, newS.nscRate);
+    addIfChanged('KVP (%)', oldS.kvpRate, newS.kvpRate);
+    addIfChanged('KVP Doubling Months', oldS.kvpDoublingMonths, newS.kvpDoublingMonths);
+
+    addIfChanged('GST Year 1 (%)', previous.pliRpliRules.year1GstPercent, pliRpliRules.year1GstPercent);
+    addIfChanged('GST Year 2+ (%)', previous.pliRpliRules.year2PlusGstPercent, pliRpliRules.year2PlusGstPercent);
+
+    for (final p in PolicyType.values) {
+      addIfChanged('${p.shortName} Bonus', previous.bonusRates[p] ?? 0, bonusRates[p] ?? 0);
+    }
+
+    return changes;
+  }
+
   RatesConfig copyWith({
     String? quarterLabel,
+    String? effectiveFrom,
+    String? effectiveTo,
     String? lastVerifiedDate,
+    String? sourceCircular,
     SmallSavingsRates? smallSavings,
     PliRpliRules? pliRpliRules,
     Map<PolicyType, double>? bonusRates,
   }) {
     final updatedRaw = jsonDecode(jsonEncode(rawJson)) as Map<String, dynamic>;
     final newQuarter = quarterLabel ?? this.quarterLabel;
+    final newEffFrom = effectiveFrom ?? this.effectiveFrom;
+    final newEffTo = effectiveTo ?? this.effectiveTo;
     final newDate = lastVerifiedDate ?? this.lastVerifiedDate;
+    final newCircular = sourceCircular ?? this.sourceCircular;
     final newSmallSavings = smallSavings ?? this.smallSavings;
     final newRules = pliRpliRules ?? this.pliRpliRules;
     final newBonuses = bonusRates ?? this.bonusRates;
 
     updatedRaw['quarter_label'] = newQuarter;
+    updatedRaw['effective_from'] = newEffFrom;
+    updatedRaw['effective_to'] = newEffTo;
     updatedRaw['last_verified_date'] = newDate;
-    updatedRaw['small_savings'] = newSmallSavings.toJson(updatedRaw['small_savings'] as Map<String, dynamic>);
-    updatedRaw['pli_rpli_rules'] = newRules.toJson(updatedRaw['pli_rpli_rules'] as Map<String, dynamic>);
+    updatedRaw['source_circular'] = newCircular;
+    updatedRaw['small_savings'] =
+        newSmallSavings.toJson(updatedRaw['small_savings'] as Map<String, dynamic>);
+    updatedRaw['pli_rpli_rules'] =
+        newRules.toJson(updatedRaw['pli_rpli_rules'] as Map<String, dynamic>);
     final bonusMap = updatedRaw['pli_rpli_bonus_rates'] as Map<String, dynamic>;
     for (final entry in newBonuses.entries) {
       (bonusMap[entry.key.jsonKey] as Map<String, dynamic>)['bonus_per_1000'] = entry.value;
@@ -518,8 +751,14 @@ class RatesConfig {
     return RatesConfig(
       schemaVersion: schemaVersion,
       quarterLabel: newQuarter,
+      effectiveFrom: newEffFrom,
+      effectiveTo: newEffTo,
       lastVerifiedDate: newDate,
+      sourceCircular: newCircular,
+      gstCircularNote: gstCircularNote,
       smallSavings: newSmallSavings,
+      tdIncentiveRules: tdIncentiveRules,
+      quickReference: quickReference,
       pliRpliRules: newRules,
       bonusRates: newBonuses,
       premiumConfigs: premiumConfigs,
@@ -527,8 +766,27 @@ class RatesConfig {
     );
   }
 
-  String toJsonString() => jsonEncode(rawJson);
+  String toJsonString({bool pretty = false}) =>
+      pretty ? const JsonEncoder.withIndent('  ').convert(rawJson) : jsonEncode(rawJson);
 }
+
+(String, String) _inferQuarterBounds(String quarterLabel, String fallbackDate) {
+  final parsedFallback = DateTime.tryParse(fallbackDate) ?? DateTime(2026, 10, 1);
+  final y = parsedFallback.year;
+  final m = parsedFallback.month;
+  if (quarterLabel.contains('Q1') || (m >= 4 && m <= 6)) {
+    return ('$y-04-01', '$y-06-30');
+  }
+  if (quarterLabel.contains('Q2') || (m >= 7 && m <= 9)) {
+    return ('$y-07-01', '$y-09-30');
+  }
+  if (quarterLabel.contains('Q3') || (m >= 10 && m <= 12)) {
+    return ('$y-10-01', '$y-12-31');
+  }
+  return ('$y-01-01', '$y-03-31');
+}
+
+final RegExp _isoDateRegex = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
 Map<String, dynamic> _reqMap(Map<String, dynamic> parent, String key) {
   final val = parent[key];
@@ -546,26 +804,52 @@ String _reqNonEmptyString(Map<String, dynamic> parent, String key) {
   return val.trim();
 }
 
+String _reqIsoDate(Map<String, dynamic> parent, String key) {
+  final s = _reqNonEmptyString(parent, key);
+  if (!_isoDateRegex.hasMatch(s) || DateTime.tryParse(s) == null) {
+    throw FormatException('Invalid YYYY-MM-DD date for $key: $s');
+  }
+  return s;
+}
+
+String? _optionalIsoDate(Map<String, dynamic> parent, String key) {
+  final val = parent[key];
+  if (val is! String || val.trim().isEmpty) return null;
+  final s = val.trim();
+  if (!_isoDateRegex.hasMatch(s) || DateTime.tryParse(s) == null) return null;
+  return s;
+}
+
 double _reqRate(Map<String, dynamic> parent, String key) {
+  return _reqRange(parent, key, min: 0.5, max: 25.0);
+}
+
+double _reqRange(
+  Map<String, dynamic> parent,
+  String key, {
+  required double min,
+  required double max,
+}) {
   final val = parent[key];
-  if (val is! num || val <= 0 || val > 50) {
-    throw FormatException('Invalid interest rate for $key: $val');
+  if (val is! num || !val.isFinite || val < min || val > max) {
+    throw FormatException('Invalid numeric value for $key: $val (expected $min..$max)');
   }
   return val.toDouble();
 }
 
-double _reqNonNeg(Map<String, dynamic> parent, String key) {
+int _reqInt(
+  Map<String, dynamic> parent,
+  String key, {
+  required int min,
+  int? max,
+}) {
   final val = parent[key];
-  if (val is! num || val < 0) {
-    throw FormatException('Invalid non-negative number for $key: $val');
-  }
-  return val.toDouble();
-}
-
-int _reqInt(Map<String, dynamic> parent, String key, {required int min}) {
-  final val = parent[key];
-  if (val is! num || val.toInt() < min) {
+  if (val is! num || !val.isFinite || val != val.roundToDouble()) {
     throw FormatException('Invalid integer for $key: $val');
   }
-  return val.toInt();
+  final intVal = val.toInt();
+  if (intVal < min || (max != null && intVal > max)) {
+    throw FormatException('Out-of-bounds integer for $key: $intVal');
+  }
+  return intVal;
 }

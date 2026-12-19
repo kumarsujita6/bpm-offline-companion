@@ -22,43 +22,54 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from validate_rates import (
+    CANONICAL_PATH,
+    ROOT_MIRROR_PATH,
+    validate_rates_payload,
+    write_root_mirror,
+)
+
 SAVINGS_URL = "https://www.indiapost.gov.in/banking-services/savings"
 USER_AGENT = (
-    "Mozilla/5.0 (compatible; PostOfficeCompanionRateChecker/1.4.1; "
+    "Mozilla/5.0 (compatible; PostOfficeCompanionRateChecker/1.5.0; "
     "+https://github.com/kumarsujita6/bpm-offline-companion)"
 )
 TIMEOUT_SECONDS = 20
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-ROOT_RATES_PATH = REPO_ROOT / "rates.json"
-ASSET_RATES_PATH = REPO_ROOT / "assets" / "data" / "rates.json"
+ROOT_RATES_PATH = ROOT_MIRROR_PATH
+ASSET_RATES_PATH = CANONICAL_PATH
 
 
-def indian_fy_quarter_info(today: dt.date) -> tuple[str, str]:
-    """Return (short_quarter, full_quarter_label) for an Indian FY date."""
+def indian_fy_quarter_info(today: dt.date) -> tuple[str, str, str, str]:
+    """Return (short_quarter, full_quarter_label, effective_from_iso, effective_to_iso)."""
     y = today.year
     m = today.month
     if 4 <= m <= 6:
         q = 1
         fy_start = y
         period = f"01 Apr {y} - 30 Jun {y}"
+        eff_from, eff_to = f"{y}-04-01", f"{y}-06-30"
     elif 7 <= m <= 9:
         q = 2
         fy_start = y
         period = f"01 Jul {y} - 30 Sep {y}"
+        eff_from, eff_to = f"{y}-07-01", f"{y}-09-30"
     elif 10 <= m <= 12:
         q = 3
         fy_start = y
         period = f"01 Oct {y} - 31 Dec {y}"
+        eff_from, eff_to = f"{y}-10-01", f"{y}-12-31"
     else:
         q = 4
         fy_start = y - 1
         period = f"01 Jan {y} - 31 Mar {y}"
+        eff_from, eff_to = f"{y}-01-01", f"{y}-03-31"
 
     fy_end_short = str(fy_start + 1)[-2:]
     short = f"Q{q} FY {fy_start}-{fy_end_short}"
     full = f"{short} ({period})"
-    return short, full
+    return short, full, eff_from, eff_to
 
 
 def fetch_text(url: str, timeout: int = TIMEOUT_SECONDS) -> str:
@@ -233,12 +244,30 @@ def write_github_output(changed: bool, quarter: str) -> None:
 
 
 def sync_rates(today: dt.date) -> int:
-    if not ROOT_RATES_PATH.exists():
-        print(f"Error: {ROOT_RATES_PATH} not found.", file=sys.stderr)
+    if not ASSET_RATES_PATH.exists():
+        print(f"Error: {ASSET_RATES_PATH} not found.", file=sys.stderr)
         return 1
 
-    with open(ROOT_RATES_PATH, "r", encoding="utf-8") as f:
-        root_data = json.load(f)
+    with open(ASSET_RATES_PATH, "r", encoding="utf-8") as f:
+        asset_data = json.load(f)
+
+    existing_quarter = str(asset_data.get("quarter_label", "")).split("(", 1)[0].strip()
+    ss = asset_data.get("small_savings", {})
+    existing_rates = {
+        "sb": ss.get("sb", {}).get("rate"),
+        "rd": ss.get("rd_5yr", {}).get("rate"),
+        "ssa": ss.get("ssa", {}).get("rate"),
+        "td_1yr": ss.get("td", {}).get("1_yr"),
+        "td_2yr": ss.get("td", {}).get("2_yr"),
+        "td_3yr": ss.get("td", {}).get("3_yr"),
+        "td_5yr": ss.get("td", {}).get("5_yr"),
+        "mis": ss.get("mis", {}).get("rate"),
+        "scss": ss.get("scss", {}).get("rate"),
+        "ppf": ss.get("ppf", {}).get("rate"),
+        "nsc": ss.get("nsc", {}).get("rate"),
+        "kvp": ss.get("kvp", {}).get("rate"),
+        "kvp_doubling_months": ss.get("kvp", {}).get("doubling_months"),
+    }
 
     try:
         scraped = fetch_india_post_rates()
@@ -247,7 +276,7 @@ def sync_rates(today: dt.date) -> int:
             f"Warning: India Post website temporarily unreachable ({exc}). Exiting cleanly.",
             file=sys.stdout,
         )
-        write_github_output(changed=False, quarter=str(root_data.get("quarter", "")))
+        write_github_output(changed=False, quarter=existing_quarter)
         return 0
 
     if not scraped:
@@ -255,14 +284,12 @@ def sync_rates(today: dt.date) -> int:
             "Warning: Could not parse rates from India Post page structure. Exiting cleanly.",
             file=sys.stdout,
         )
-        write_github_output(changed=False, quarter=str(root_data.get("quarter", "")))
+        write_github_output(changed=False, quarter=existing_quarter)
         return 0
 
     print("Fetched India Post rates:", json.dumps(scraped, sort_keys=True))
 
-    short_quarter, full_quarter_label = indian_fy_quarter_info(today)
-    existing_quarter = str(root_data.get("quarter", "")).strip()
-    existing_rates = dict(root_data.get("rates", {}))
+    short_quarter, full_quarter_label, eff_from, eff_to = indian_fy_quarter_info(today)
 
     rate_changes: list[str] = []
     updated_rates = dict(existing_rates)
@@ -279,54 +306,56 @@ def sync_rates(today: dt.date) -> int:
         return 0
 
     verified_iso = today.isoformat()
-    root_data["quarter"] = short_quarter
-    root_data["quarter_label"] = full_quarter_label
-    root_data["verified_date"] = verified_iso
-    root_data["rates"] = updated_rates
+    asset_data["schema_version"] = 2
+    asset_data["effective_from"] = eff_from
+    asset_data["effective_to"] = eff_to
+    asset_data["quarter_label"] = full_quarter_label
+    asset_data["last_verified_date"] = verified_iso
+    if "sb" in updated_rates and "sb" in ss:
+        ss["sb"]["rate"] = updated_rates["sb"]
+    if "rd" in updated_rates and "rd_5yr" in ss:
+        ss["rd_5yr"]["rate"] = updated_rates["rd"]
+    if "ssa" in updated_rates and "ssa" in ss:
+        ss["ssa"]["rate"] = updated_rates["ssa"]
+    if "td" in ss:
+        for yr in ("1", "2", "3", "5"):
+            key = f"td_{yr}yr"
+            if key in updated_rates:
+                ss["td"][f"{yr}_yr"] = updated_rates[key]
+    if "mis" in updated_rates and "mis" in ss:
+        ss["mis"]["rate"] = updated_rates["mis"]
+    if "scss" in updated_rates and "scss" in ss:
+        ss["scss"]["rate"] = updated_rates["scss"]
+    if "ppf" in updated_rates and "ppf" in ss:
+        ss["ppf"]["rate"] = updated_rates["ppf"]
+    if "nsc" in updated_rates and "nsc" in ss:
+        ss["nsc"]["rate"] = updated_rates["nsc"]
+    if "kvp" in ss:
+        if "kvp" in updated_rates:
+            ss["kvp"]["rate"] = updated_rates["kvp"]
+        if "kvp_doubling_months" in updated_rates:
+            ss["kvp"]["doubling_months"] = updated_rates["kvp_doubling_months"]
+            qr_kvp = asset_data.get("rules", {}).get("quick_reference", {}).get("kvp")
+            if isinstance(qr_kvp, dict):
+                qr_kvp["tenure"] = f"Doubles in {updated_rates['kvp_doubling_months']} months"
 
-    with open(ROOT_RATES_PATH, "w", encoding="utf-8") as f:
-        json.dump(root_data, f, indent=2, ensure_ascii=False)
+    validation_errors = validate_rates_payload(asset_data)
+    if validation_errors:
+        print("Error: Updated payload failed schema v2 validation:", file=sys.stderr)
+        for err in validation_errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+
+    with open(ASSET_RATES_PATH, "w", encoding="utf-8") as f:
+        json.dump(asset_data, f, indent=2, ensure_ascii=False)
         f.write("\n")
 
-    # Keep bundled app asset assets/data/rates.json synchronized too.
-    if ASSET_RATES_PATH.exists():
-        with open(ASSET_RATES_PATH, "r", encoding="utf-8") as f:
-            asset_data = json.load(f)
-
-        asset_data["quarter_label"] = full_quarter_label
-        asset_data["last_verified_date"] = verified_iso
-        ss = asset_data.get("small_savings", {})
-        if "sb" in updated_rates and "sb" in ss:
-            ss["sb"]["rate"] = updated_rates["sb"]
-        if "rd" in updated_rates and "rd_5yr" in ss:
-            ss["rd_5yr"]["rate"] = updated_rates["rd"]
-        if "ssa" in updated_rates and "ssa" in ss:
-            ss["ssa"]["rate"] = updated_rates["ssa"]
-        if "td" in ss:
-            for yr in ("1", "2", "3", "5"):
-                key = f"td_{yr}yr"
-                if key in updated_rates:
-                    ss["td"][f"{yr}_yr"] = updated_rates[key]
-        if "mis" in updated_rates and "mis" in ss:
-            ss["mis"]["rate"] = updated_rates["mis"]
-        if "scss" in updated_rates and "scss" in ss:
-            ss["scss"]["rate"] = updated_rates["scss"]
-        if "ppf" in updated_rates and "ppf" in ss:
-            ss["ppf"]["rate"] = updated_rates["ppf"]
-        if "nsc" in updated_rates and "nsc" in ss:
-            ss["nsc"]["rate"] = updated_rates["nsc"]
-        if "kvp" in ss:
-            if "kvp" in updated_rates:
-                ss["kvp"]["rate"] = updated_rates["kvp"]
-            if "kvp_doubling_months" in updated_rates:
-                ss["kvp"]["doubling_months"] = updated_rates["kvp_doubling_months"]
-
-        with open(ASSET_RATES_PATH, "w", encoding="utf-8") as f:
-            json.dump(asset_data, f, indent=2, ensure_ascii=False)
-            f.write("\n")
+    # Deterministically regenerate derived root mirror so duplicates never drift.
+    write_root_mirror(asset_data, ROOT_RATES_PATH)
 
     print(
-        f"Updated rates.json for {short_quarter} (quarter_changed={quarter_changed}, "
+        f"Updated canonical assets/data/rates.json and synced root rates.json for "
+        f"{short_quarter} (quarter_changed={quarter_changed}, "
         f"rate_changes={rate_changes or 'none'})."
     )
     write_github_output(changed=True, quarter=short_quarter)
