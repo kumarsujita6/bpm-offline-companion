@@ -324,7 +324,7 @@ void main() {
       );
     });
 
-    test('SlipGenerator creates valid offline English and Odia PDF bytes and text slips', () async {
+    test('SlipGenerator creates valid offline English and Odia text slips and embeds PNG cleanly in PDF', () async {
       final rd = SmallSavingsCalculator(config.smallSavings).calculateRd(monthlyDeposit: 1000);
       final summary = rd.toSummary();
 
@@ -332,30 +332,27 @@ void main() {
         summary,
         isOdia: false,
         quarterLabel: config.quarterLabel,
+        effectiveFrom: config.effectiveFrom,
       );
       final textOr = SlipGenerator.buildTextSlip(
         summary,
         isOdia: true,
         quarterLabel: config.quarterLabel,
+        effectiveFrom: config.effectiveFrom,
       );
       expect(textEn, contains('₹71,366'));
+      expect(textEn, contains('Effective: 2026-10-01'));
       expect(textEn, contains('Prepared via Post Office Companion | Ghodapalan BO, KabiSuryanagar SO'));
-      expect(textOr, contains('୫-ବର୍ଷୀୟ ରେକରିଂ ଡିପୋଜିଟ୍'));
+      expect(textOr, contains('5-ବର୍ଷୀୟ ରେକରିଂ ଡିପୋଜିଟ'));
       expect(textOr, contains('Prepared via Post Office Companion | Ghodapalan BO, KabiSuryanagar SO'));
 
-      final pdfEn = await SlipGenerator.buildPdfBytes(
-        summary,
-        isOdia: false,
-        quarterLabel: config.quarterLabel,
+      // Minimal valid 1x1 white PNG bytes for PDF embedding smoke check
+      final tinyPng = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
       );
-      final pdfOr = await SlipGenerator.buildPdfBytes(
-        summary,
-        isOdia: true,
-        quarterLabel: config.quarterLabel,
-      );
-      expect(pdfEn.length, greaterThan(1000));
-      expect(pdfOr.length, greaterThan(1000));
-      expect(String.fromCharCodes(pdfOr.take(5)), '%PDF-');
+      final pdfBytes = await SlipGenerator.buildPdfFromImageBytes(tinyPng);
+      expect(pdfBytes.length, greaterThan(500));
+      expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
     });
   });
 

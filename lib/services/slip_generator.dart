@@ -10,11 +10,13 @@ import 'package:share_plus/share_plus.dart';
 import '../constants/app_info.dart';
 import '../models/calculation_result.dart';
 
-/// Generates offline text slips and PDF customer quotes in English or Odia.
+/// Generates offline WhatsApp text slips, rasterized PNG-to-PDF customer pitch slips
+/// (preserving HarfBuzz Odia conjunct shaping), and supplies cached TTF theme data
+/// for the English-only TD Commission Bill vector PDF.
 class SlipGenerator {
   static Future<pw.ThemeData>? _cachedThemeFuture;
 
-  /// Loads bundled TTF fonts from assets so PDF export works 100% offline.
+  /// Loads bundled TTF fonts from assets for English-only vector PDFs (TD Commission Bill).
   static Future<pw.ThemeData> loadOfflinePdfTheme() {
     return _cachedThemeFuture ??= () async {
       final latinReg = pw.Font.ttf(
@@ -43,6 +45,8 @@ class SlipGenerator {
     CalculationSummary summary, {
     required bool isOdia,
     required String quarterLabel,
+    String? effectiveFrom,
+    String? officeFooter,
   }) {
     final buf = StringBuffer();
     final header = isOdia
@@ -86,219 +90,39 @@ class SlipGenerator {
         buf.writeln('* $n');
       }
     }
-    buf.writeln('Rates: $quarterLabel');
+    buf.writeln(
+      effectiveFrom != null && effectiveFrom.trim().isNotEmpty
+          ? 'Rates: $quarterLabel (Effective: $effectiveFrom)'
+          : 'Rates: $quarterLabel',
+    );
     buf.writeln('Generated: ${DateFormat('dd-MMM-yyyy HH:mm').format(DateTime.now())}');
     buf.writeln(isOdia ? AppInfo.slipDisclaimerOr : AppInfo.slipDisclaimerEn);
-    buf.writeln(AppInfo.slipFooter);
+    buf.writeln(officeFooter ?? AppInfo.slipFooter);
     return buf.toString().trim();
   }
 
-  /// Generates offline PDF bytes with bundled NotoSans + NotoSansOriya fonts.
-  static Future<Uint8List> buildPdfBytes(
-    CalculationSummary summary, {
-    required bool isOdia,
-    required String quarterLabel,
+  /// Wraps a HarfBuzz-shaped Flutter `RepaintBoundary` PNG snapshot inside a clean
+  /// portrait A4 PDF page so Odia conjuncts/matras stay 100% accurate in print/PDF viewers.
+  static Future<Uint8List> buildPdfFromImageBytes(
+    Uint8List pngBytes, {
+    PdfPageFormat pageFormat = PdfPageFormat.a4,
   }) async {
-    final theme = await loadOfflinePdfTheme();
-    final pdf = pw.Document(theme: theme);
-
-    final primaryRed = PdfColor.fromHex('#B71C1C');
-    final accentAmberBg = PdfColor.fromHex('#FFF8E1');
-    final borderGrey = PdfColor.fromHex('#E0E0E0');
-
-    final title = isOdia ? summary.titleOr : summary.titleEn;
-    final subtitle = isOdia ? summary.subtitleOr : summary.subtitleEn;
-    final youPayLabel = isOdia ? summary.youPayLabelOr : summary.youPayLabelEn;
-    final youGetLabel = isOdia ? summary.youGetLabelOr : summary.youGetLabelEn;
-    final gainLabel = isOdia ? summary.gainLabelOr : summary.gainLabelEn;
-    final tenure = isOdia ? summary.tenureDisplayOr : summary.tenureDisplayEn;
-    final notes = isOdia ? summary.notesOr : summary.notesEn;
+    final pdf = pw.Document();
+    final image = pw.MemoryImage(pngBytes);
 
     pdf.addPage(
-      pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(24),
-        build: (context) => [
-          pw.Container(
-            padding: const pw.EdgeInsets.all(14),
-            decoration: pw.BoxDecoration(
-              color: primaryRed,
-              borderRadius: pw.BorderRadius.circular(8),
-            ),
-            child: pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Expanded(
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text(
-                        isOdia
-                            ? 'INDIA POST • ଡାକ ବିଭାଗ ଗ୍ରାହକ ସୂଚନା ପତ୍ର'
-                            : 'INDIA POST • Customer Estimate Slip',
-                        style: pw.TextStyle(
-                          color: PdfColors.white,
-                          fontSize: 10,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
-                      ),
-                      pw.SizedBox(height: 4),
-                      pw.Text(
-                        title,
-                        style: pw.TextStyle(
-                          color: PdfColors.white,
-                          fontSize: 16,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
-                      ),
-                      pw.SizedBox(height: 2),
-                      pw.Text(
-                        subtitle,
-                        style: const pw.TextStyle(color: PdfColors.white, fontSize: 10),
-                      ),
-                    ],
-                  ),
-                ),
-                pw.Container(
-                  padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: pw.BoxDecoration(
-                    color: PdfColors.amber200,
-                    borderRadius: pw.BorderRadius.circular(4),
-                  ),
-                  child: pw.Text(
-                    summary.rateBadge,
-                    style: pw.TextStyle(
-                      color: PdfColors.black,
-                      fontSize: 10,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+      pw.Page(
+        pageFormat: pageFormat,
+        margin: const pw.EdgeInsets.all(18),
+        build: (context) => pw.Container(
+          color: PdfColors.white,
+          alignment: pw.Alignment.topCenter,
+          child: pw.Image(
+            image,
+            fit: pw.BoxFit.contain,
+            alignment: pw.Alignment.topCenter,
           ),
-          pw.SizedBox(height: 14),
-          pw.Container(
-            padding: const pw.EdgeInsets.all(14),
-            decoration: pw.BoxDecoration(
-              color: accentAmberBg,
-              border: pw.Border.all(color: primaryRed, width: 1.2),
-              borderRadius: pw.BorderRadius.circular(8),
-            ),
-            child: pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                pw.Expanded(
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text(youPayLabel, style: const pw.TextStyle(fontSize: 10)),
-                      pw.SizedBox(height: 3),
-                      pw.Text(
-                        summary.youPayDisplay,
-                        style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
-                      ),
-                    ],
-                  ),
-                ),
-                pw.Padding(
-                  padding: const pw.EdgeInsets.symmetric(horizontal: 8),
-                  child: pw.Text(
-                    '->',
-                    style: pw.TextStyle(
-                      fontSize: 16,
-                      fontWeight: pw.FontWeight.bold,
-                      color: primaryRed,
-                    ),
-                  ),
-                ),
-                pw.Expanded(
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.end,
-                    children: [
-                      pw.Text(youGetLabel, style: const pw.TextStyle(fontSize: 10)),
-                      pw.SizedBox(height: 3),
-                      pw.Text(
-                        summary.youGetDisplay,
-                        style: pw.TextStyle(
-                          fontSize: 16,
-                          fontWeight: pw.FontWeight.bold,
-                          color: primaryRed,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          pw.SizedBox(height: 8),
-          pw.Row(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-            children: [
-              pw.Text('$gainLabel: ${summary.gainDisplay}', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 11)),
-              pw.Text('${isOdia ? 'ଅବଧି' : 'Tenure'}: $tenure', style: const pw.TextStyle(fontSize: 10)),
-            ],
-          ),
-          pw.SizedBox(height: 14),
-          pw.TableHelper.fromTextArray(
-            border: pw.TableBorder.all(color: borderGrey, width: 0.6),
-            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10),
-            headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
-            cellStyle: const pw.TextStyle(fontSize: 10),
-            cellAlignments: {0: pw.Alignment.centerLeft, 1: pw.Alignment.centerRight},
-            headers: [isOdia ? 'ବିବରଣୀ' : 'Particulars', isOdia ? 'ରାଶି' : 'Amount'],
-            data: summary.breakdownRows
-                .map((r) => [isOdia ? r.labelOr : r.labelEn, r.value])
-                .toList(),
-          ),
-          if (summary.scheduleRows.isNotEmpty) ...[
-            pw.SizedBox(height: 14),
-            pw.Text(
-              isOdia ? 'ବାର୍ଷିକ / ପର୍ଯ୍ୟାୟ ବିବରଣୀ' : 'Schedule Breakdown',
-              style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 11),
-            ),
-            pw.SizedBox(height: 6),
-            pw.TableHelper.fromTextArray(
-              border: pw.TableBorder.all(color: borderGrey, width: 0.5),
-              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
-              headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
-              cellStyle: const pw.TextStyle(fontSize: 9),
-              headers: isOdia ? summary.scheduleHeadersOr : summary.scheduleHeadersEn,
-              data: summary.scheduleRows,
-            ),
-          ],
-          if (notes.isNotEmpty) ...[
-            pw.SizedBox(height: 12),
-            ...notes.map(
-              (n) => pw.Padding(
-                padding: const pw.EdgeInsets.only(bottom: 2),
-                child: pw.Text('• $n', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey800)),
-              ),
-            ),
-          ],
-          pw.SizedBox(height: 14),
-          pw.Divider(color: borderGrey),
-          pw.Text(
-            'Rate Reference: $quarterLabel | Generated: ${DateFormat('dd-MMM-yyyy HH:mm').format(DateTime.now())} | Indicative estimate for GDS BPM counter guidance.',
-            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
-          ),
-          pw.SizedBox(height: 4),
-          pw.Text(
-            isOdia ? AppInfo.slipDisclaimerOr : AppInfo.slipDisclaimerEn,
-            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
-          ),
-          pw.SizedBox(height: 2),
-          pw.Text(
-            AppInfo.slipFooter,
-            style: pw.TextStyle(
-              fontSize: 8,
-              fontWeight: pw.FontWeight.bold,
-              color: PdfColors.grey800,
-            ),
-          ),
-        ],
+        ),
       ),
     );
 
@@ -309,8 +133,16 @@ class SlipGenerator {
     CalculationSummary summary, {
     required bool isOdia,
     required String quarterLabel,
+    String? effectiveFrom,
+    String? officeFooter,
   }) async {
-    final text = buildTextSlip(summary, isOdia: isOdia, quarterLabel: quarterLabel);
+    final text = buildTextSlip(
+      summary,
+      isOdia: isOdia,
+      quarterLabel: quarterLabel,
+      effectiveFrom: effectiveFrom,
+      officeFooter: officeFooter,
+    );
     await SharePlus.instance.share(
       ShareParams(
         text: text,
@@ -319,17 +151,40 @@ class SlipGenerator {
     );
   }
 
-  static Future<void> printOrSavePdf(
-    CalculationSummary summary, {
-    required bool isOdia,
-    required String quarterLabel,
+  /// Shares a captured pitch slip PNG directly (ideal for WhatsApp on rural phones).
+  static Future<void> shareSlipImage(
+    Uint8List pngBytes, {
+    required String title,
   }) async {
+    final stamp = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
+    final fileName = 'PostOffice_Quote_$stamp.png';
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [
+          XFile.fromData(
+            pngBytes,
+            mimeType: 'image/png',
+            name: fileName,
+          ),
+        ],
+        subject: title,
+        text: title,
+      ),
+    );
+  }
+
+  /// Opens the native print/save dialog using the HarfBuzz-shaped rasterized PNG inside PDF.
+  static Future<void> printOrSaveImagePdf(
+    Uint8List pngBytes, {
+    required String filePrefix,
+  }) async {
+    final stamp = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
     await Printing.layoutPdf(
-      name: 'IndiaPost_BPM_Slip_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.pdf',
-      onLayout: (_) => buildPdfBytes(
-        summary,
-        isOdia: isOdia,
-        quarterLabel: quarterLabel,
+      name: '${filePrefix}_$stamp.pdf',
+      format: PdfPageFormat.a4,
+      onLayout: (format) => buildPdfFromImageBytes(
+        pngBytes,
+        pageFormat: format,
       ),
     );
   }

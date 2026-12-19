@@ -97,12 +97,14 @@ class PliRpliResult {
     ];
     final notesOr = <String>[
       if (isCalculatedViaModalRebate)
-        'ମାନକ ମୋଡାଲ୍ ରିହାତି ସୂତ୍ର ଦ୍ୱାରା ଗଣନା କରାଯାଇଛି (Calculated via standard modal rebate)।',
-      'ବୋନସ୍ ଦର ₹${bonusRatePer1000.toStringAsFixed(0)} ପ୍ରତି ₹୧,୦୦୦ ବୀମା ରାଶି/ବର୍ଷ (ସରକାରୀ ଘୋଷଣା ଆଧାରିତ)।',
+        'ମାନକ ମୋଡାଲ ରିହାତି ସୂତ୍ର ଦ୍ୱାରା ଗଣନା କରାଯାଇଛି (Q = M×3, HY = M×6×0.99, Y = M×12×0.98)।',
+      'ବୋନସ ଦର ₹${bonusRatePer1000.toStringAsFixed(0)} ପ୍ରତି ₹1,000 ବୀମା ରାଶି/ବର୍ଷ (ସରକାରୀ ଘୋଷଣା ଆଧାରିତ ଅନୁମାନ)।',
       if (gstYear1Percent == 0 && gstYear2PlusPercent == 0)
-        '୨୨-୦୯-୨୦୨୫ ରୁ PLI/RPLI ପ୍ରିମିୟମ୍ ଉପରେ GST 0% (ଛାଡ଼)।',
+        '22-09-2025 ଠାରୁ PLI/RPLI ପ୍ରିମିୟମ ଉପରେ GST 0% (ଛାଡ଼)।',
       if (isWla)
-        'ଆଜୀବନ ବୀମା: $premiumPayingYears ବର୍ଷ ପ୍ରିମିୟମ୍ ଦେୟ; ୮୦ ବର୍ଷ ବୟସ ପର୍ଯ୍ୟନ୍ତ ବୋନସ୍ ($bonusAccrualYears ବର୍ଷ)।',
+        'ଆଜୀବନ ବୀମା: $premiumPayingYears ବର୍ଷ ପ୍ରିମିୟମ ଦେୟ; 80 ବର୍ଷ ବୟସ ପର୍ଯ୍ୟନ୍ତ ବୋନସ ($bonusAccrualYears ବର୍ଷ)।',
+      if (terminalBonus > 0)
+        'ଏଥିରେ ଟର୍ମିନାଲ ବୋନସ ${formatInr(terminalBonus)} ଅନ୍ତର୍ଭୁକ୍ତ (ପ୍ରତି ₹10,000 ବୀମା ରାଶିରେ ₹20, ସର୍ବାଧିକ ₹1,000, ଅବଧି ≥ 20 ବର୍ଷ)।',
     ];
 
     return CalculationSummary(
@@ -112,13 +114,17 @@ class PliRpliResult {
       subtitleOr: 'ବୀମା ରାଶି ${formatInr(input.sumAssured)} • ${mode.labelOr} • ବୟସ ${input.entryAge}',
       rateBadge: 'Bonus ₹${bonusRatePer1000.toStringAsFixed(0)}/₹1k',
       youPayLabelEn: 'Net Premium (${mode.labelEn})',
-      youPayLabelOr: 'ପ୍ରିମିୟମ୍ (${mode.labelOr})',
+      youPayLabelOr: 'ପ୍ରିମିୟମ (${mode.labelOr})',
       youPayDisplay: formatInr(netPayableYear1),
       youGetLabelEn: 'Est. Maturity Value',
       youGetLabelOr: 'ଆନୁମାନିକ ପରିପକ୍ୱତା',
       youGetDisplay: formatInr(totalEstimatedMaturityValue),
-      gainLabelEn: 'Est. Bonus',
-      gainLabelOr: 'ଆନୁମାନିକ ବୋନସ୍',
+      gainLabelEn: terminalBonus > 0
+          ? 'Total Est. Bonus (incl. terminal)'
+          : 'Total Est. Bonus',
+      gainLabelOr: terminalBonus > 0
+          ? 'ମୋଟ ଆନୁମାନିକ ବୋନସ (ଟର୍ମିନାଲ ସହ)'
+          : 'ମୋଟ ଆନୁମାନିକ ବୋନସ',
       gainDisplay: '+${formatInr(estimatedAccruedBonus + terminalBonus)}',
       tenureDisplayEn: '$premiumPayingYears Yrs Pay / $bonusAccrualYears Yrs Term',
       tenureDisplayOr: '$premiumPayingYears ବର୍ଷ ଦେୟ / $bonusAccrualYears ବର୍ଷ ଅବଧି',
@@ -128,13 +134,13 @@ class PliRpliResult {
               ? 'Derived Modal Rate (per ₹1,000 SA)'
               : 'Tabular Rate (per ₹1,000 SA)',
           labelOr: isCalculatedViaModalRebate
-              ? 'ମୋଡାଲ୍ ଦର (ପ୍ରତି ₹୧,୦୦୦)'
-              : 'ସାରଣୀ ଦର (ପ୍ରତି ₹୧,୦୦୦)',
+              ? 'ମୋଡାଲ ଦର (ପ୍ରତି ₹1,000)'
+              : 'ସାରଣୀ ଦର (ପ୍ରତି ₹1,000)',
           value: '₹${ratePer1000.toStringAsFixed(2)}',
         ),
         BreakdownRow(
           labelEn: 'Base Premium (${mode.labelEn})',
-          labelOr: 'ମୂଳ ପ୍ରିମିୟମ୍ (${mode.labelOr})',
+          labelOr: 'ମୂଳ ପ୍ରିମିୟମ (${mode.labelOr})',
           value: formatInr(basePremium, decimals: 2),
         ),
         BreakdownRow(
@@ -144,7 +150,7 @@ class PliRpliResult {
         ),
         BreakdownRow(
           labelEn: 'Modal Rebate Savings (vs Monthly)',
-          labelOr: 'ମୋଡାଲ୍ ରିହାତି ସଞ୍ଚୟ',
+          labelOr: 'ମୋଡାଲ ରିହାତି',
           value: modalRebateSavings > 0
               ? 'Saved ${formatInr(modalRebateSavings, decimals: 2)}'
               : '₹0',
@@ -156,12 +162,12 @@ class PliRpliResult {
         ),
         BreakdownRow(
           labelEn: 'GST Year 2+ (${gstYear2PlusPercent.toStringAsFixed(2)}%)',
-          labelOr: '୨ୟ+ ବର୍ଷ GST (${gstYear2PlusPercent.toStringAsFixed(2)}%)',
+          labelOr: '2ୟ+ ବର୍ଷ GST (${gstYear2PlusPercent.toStringAsFixed(2)}%)',
           value: formatInr(gstYear2Plus, decimals: 2),
         ),
         BreakdownRow(
           labelEn: 'Net Payable (Yr 1 / Yr 2+)',
-          labelOr: 'ନିଟ୍ ଦେୟ (୧ମ / ୨ୟ+ ବର୍ଷ)',
+          labelOr: 'ନିଟ ଦେୟ (1st / 2nd+ ବର୍ଷ)',
           value: gstYear1 == gstYear2Plus
               ? formatInr(netPayableYear1)
               : '${formatInr(netPayableYear1)} / ${formatInr(netPayableYear2Plus)}',
@@ -169,18 +175,23 @@ class PliRpliResult {
         ),
         BreakdownRow(
           labelEn: 'Total Premium Paid ($premiumPayingYears yrs)',
-          labelOr: 'ମୋଟ ପ୍ରିମିୟମ୍ ଦେୟ ($premiumPayingYears ବର୍ଷ)',
+          labelOr: 'ମୋଟ ପ୍ରିମିୟମ ଦେୟ ($premiumPayingYears ବର୍ଷ)',
           value: formatInr(totalPaid),
         ),
         BreakdownRow(
+          labelEn: 'Sum Assured',
+          labelOr: 'ବୀମା ରାଶି',
+          value: formatInr(input.sumAssured),
+        ),
+        BreakdownRow(
           labelEn: 'Estimated Accrued Bonus ($bonusAccrualYears yrs)',
-          labelOr: 'ଆନୁମାନିକ ବୋନସ୍ ($bonusAccrualYears ବର୍ଷ)',
+          labelOr: 'ଆନୁମାନିକ ବୋନସ ($bonusAccrualYears ବର୍ଷ)',
           value: formatInr(estimatedAccruedBonus),
         ),
         if (terminalBonus > 0)
           BreakdownRow(
             labelEn: 'Terminal Bonus (≥20 yrs)',
-            labelOr: 'ଟର୍ମିନାଲ୍ ବୋନସ୍',
+            labelOr: 'ଟର୍ମିନାଲ ବୋନସ (≥20 ବର୍ଷ)',
             value: formatInr(terminalBonus),
           ),
         BreakdownRow(
@@ -332,7 +343,7 @@ class PliRpliCalculator {
             ? 'Official ${input.paymentMode.labelEn} premium table (${modeTable.expectedDocument ?? 'missing PDF'}) is not yet loaded. Available modes: ${availableModes.map((m) => m.labelEn).join(', ')}.'
             : 'No tabular rate found for age $effectiveAge and option ${input.selectedOption} in official PDF. ${policyConfig.note ?? ''}',
         reasonOr: !modeTable.isAvailable
-            ? '${input.paymentMode.labelOr} ପ୍ରିମିୟମ୍ ସାରଣୀ ଉପଲବ୍ଧ ନାହିଁ। ଉପଲବ୍ଧ ମୋଡ୍: ${availableModes.map((m) => m.labelOr).join(', ')}।'
+            ? '${input.paymentMode.labelOr} ପ୍ରିମିୟମ ସାରଣୀ ଉପଲବ୍ଧ ନାହିଁ। ଉପଲବ୍ଧ ମୋଡ: ${availableModes.map((m) => m.labelOr).join(', ')}।'
             : 'ବୟସ $effectiveAge ଏବଂ ବିକଳ୍ପ ${input.selectedOption} ପାଇଁ ସରକାରୀ ସାରଣୀରେ ଦର ନାହିଁ।',
       );
     }
