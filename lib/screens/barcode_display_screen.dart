@@ -6,6 +6,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../models/barcode_relay_item.dart';
 import '../services/barcode_relay_service.dart';
+import '../services/device_bridge.dart';
 
 enum RelayBarcodeSymbology {
   code128,
@@ -19,12 +20,14 @@ class BarcodeDisplayScreen extends StatefulWidget {
     required this.initialItems,
     this.initialIndex = 0,
     this.enableWakelock = true,
+    this.enableMaxBrightness = true,
   });
 
   final BarcodeRelayService relayService;
   final List<BarcodeRelayItem> initialItems;
   final int initialIndex;
   final bool enableWakelock;
+  final bool enableMaxBrightness;
 
   @override
   State<BarcodeDisplayScreen> createState() => _BarcodeDisplayScreenState();
@@ -34,6 +37,7 @@ class _BarcodeDisplayScreenState extends State<BarcodeDisplayScreen> {
   late List<BarcodeRelayItem> _items;
   late int _currentIndex;
   late final PageController _pageController;
+  StreamSubscription<String>? _volumeSub;
 
   RelayBarcodeSymbology _symbology = RelayBarcodeSymbology.code128;
   int _autoPlaySeconds = 3;
@@ -53,6 +57,19 @@ class _BarcodeDisplayScreenState extends State<BarcodeDisplayScreen> {
     if (widget.enableWakelock) {
       unawaited(_setWakelock(true));
     }
+    if (widget.enableMaxBrightness) {
+      unawaited(DeviceBridge.setWindowBrightness(1.0));
+    }
+    // Optional hardware volume-button stepping (Vol+ = Next, Vol- = Prev).
+    unawaited(DeviceBridge.setVolumeKeyCapture(true));
+    _volumeSub = DeviceBridge.volumeKeyEvents.listen((dir) {
+      if (!mounted) return;
+      if (dir == 'up') {
+        _goToPage(_currentIndex + 1);
+      } else if (dir == 'down') {
+        _goToPage(_currentIndex - 1);
+      }
+    });
   }
 
   Future<void> _setWakelock(bool enable) async {
@@ -66,6 +83,11 @@ class _BarcodeDisplayScreenState extends State<BarcodeDisplayScreen> {
   @override
   void dispose() {
     _autoPlayTimer?.cancel();
+    _volumeSub?.cancel();
+    unawaited(DeviceBridge.setVolumeKeyCapture(false));
+    if (widget.enableMaxBrightness) {
+      unawaited(DeviceBridge.setWindowBrightness(-1.0));
+    }
     _pageController.dispose();
     if (widget.enableWakelock) {
       unawaited(_setWakelock(false));
@@ -196,18 +218,18 @@ class _BarcodeDisplayScreenState extends State<BarcodeDisplayScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: cs.onPrimary.withValues(alpha: 0.16),
+                  color: cs.secondaryContainer,
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.light_mode, size: 14, color: cs.onPrimary),
+                    Icon(Icons.light_mode, size: 14, color: cs.onSecondaryContainer),
                     const SizedBox(width: 4),
                     Text(
-                      'Awake',
+                      'Max • Awake',
                       style: theme.textTheme.labelSmall?.copyWith(
-                        color: cs.onPrimary,
+                        color: cs.onSecondaryContainer,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -262,7 +284,7 @@ class _BarcodeDisplayScreenState extends State<BarcodeDisplayScreen> {
                   minHeight: 7,
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               SegmentedButton<RelayBarcodeSymbology>(
                 segments: const [
                   ButtonSegment(
@@ -281,7 +303,7 @@ class _BarcodeDisplayScreenState extends State<BarcodeDisplayScreen> {
                   setState(() => _symbology = selection.first);
                 },
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               Expanded(
                 child: PageView.builder(
                   controller: _pageController,
@@ -307,33 +329,27 @@ class _BarcodeDisplayScreenState extends State<BarcodeDisplayScreen> {
                   },
                 ),
               ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton.tonalIcon(
-                      onPressed: _toggleCurrentDone,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: currentItem.isDone
-                            ? const Color(0xFF2E7D32)
-                            : null,
-                        foregroundColor: currentItem.isDone ? Colors.white : null,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                      icon: Icon(
-                        currentItem.isDone
-                            ? Icons.check_circle
-                            : Icons.check_circle_outline,
-                      ),
-                      label: Text(
-                        currentItem.isDone ? 'Done' : 'Mark Scanned',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
               const SizedBox(height: 10),
+              FilledButton.tonalIcon(
+                onPressed: _toggleCurrentDone,
+                style: FilledButton.styleFrom(
+                  backgroundColor: currentItem.isDone
+                      ? const Color(0xFF2E7D32)
+                      : null,
+                  foregroundColor: currentItem.isDone ? Colors.white : null,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+                icon: Icon(
+                  currentItem.isDone
+                      ? Icons.check_circle
+                      : Icons.check_circle_outline,
+                ),
+                label: Text(
+                  currentItem.isDone ? 'Scanned ✓' : 'Mark Scanned',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+              const SizedBox(height: 8),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -345,8 +361,8 @@ class _BarcodeDisplayScreenState extends State<BarcodeDisplayScreen> {
                         child: Text(
                           _isAutoPlayActive
                               ? 'Auto-Play: next in ${_countdownSeconds}s'
-                              : 'Hands-Free Auto-Play',
-                          style: theme.textTheme.labelLarge?.copyWith(
+                              : 'Auto-Play (Vol ± steps)',
+                          style: theme.textTheme.labelMedium?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -367,6 +383,9 @@ class _BarcodeDisplayScreenState extends State<BarcodeDisplayScreen> {
                       const SizedBox(width: 8),
                       FilledButton.icon(
                         onPressed: _items.length <= 1 ? null : _toggleAutoPlay,
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
                         icon: Icon(
                           _isAutoPlayActive ? Icons.pause : Icons.play_arrow,
                           size: 18,
@@ -377,37 +396,37 @@ class _BarcodeDisplayScreenState extends State<BarcodeDisplayScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _currentIndex > 0
-                          ? () => _goToPage(_currentIndex - 1)
-                          : null,
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                      icon: const Icon(Icons.arrow_back),
-                      label: const Text(
-                        'Previous',
-                        style: TextStyle(fontWeight: FontWeight.w800),
+                    child: SizedBox(
+                      height: 50,
+                      child: OutlinedButton.icon(
+                        onPressed: _currentIndex > 0
+                            ? () => _goToPage(_currentIndex - 1)
+                            : null,
+                        icon: const Icon(Icons.arrow_back),
+                        label: const Text(
+                          'Previous',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: FilledButton.icon(
-                      onPressed: _currentIndex < _items.length - 1
-                          ? () => _goToPage(_currentIndex + 1)
-                          : null,
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                      icon: const Icon(Icons.arrow_forward),
-                      label: const Text(
-                        'Next',
-                        style: TextStyle(fontWeight: FontWeight.w800),
+                    child: SizedBox(
+                      height: 50,
+                      child: FilledButton.icon(
+                        onPressed: _currentIndex < _items.length - 1
+                            ? () => _goToPage(_currentIndex + 1)
+                            : null,
+                        icon: const Icon(Icons.arrow_forward),
+                        label: const Text(
+                          'Next',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
                       ),
                     ),
                   ),
@@ -421,7 +440,7 @@ class _BarcodeDisplayScreenState extends State<BarcodeDisplayScreen> {
   }
 }
 
-/// Pure white (`#FFFFFF`) high-contrast card with wide quiet-zone padding for
+/// Pure white (`#FFFFFF`) high-contrast card with wide quiet-zone border for
 /// reliable reading by handheld/tabletop laser & optical office scanners.
 class _WhiteBarcodeCard extends StatelessWidget {
   const _WhiteBarcodeCard({
@@ -438,7 +457,7 @@ class _WhiteBarcodeCard extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 28),
       decoration: BoxDecoration(
         color: const Color(0xFFFFFFFF),
         borderRadius: BorderRadius.circular(18),
@@ -448,13 +467,6 @@ class _WhiteBarcodeCard extends StatelessWidget {
               : const Color(0xFFD6D6D6),
           width: item.isDone ? 2.5 : 1.5,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -486,7 +498,7 @@ class _WhiteBarcodeCard extends StatelessWidget {
           ],
           Container(
             color: const Color(0xFFFFFFFF),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             alignment: Alignment.center,
             child: BarcodeWidget(
               barcode: isQr ? Barcode.qrCode() : Barcode.code128(),
@@ -512,9 +524,9 @@ class _WhiteBarcodeCard extends StatelessWidget {
             textAlign: TextAlign.center,
             style: const TextStyle(
               color: Color(0xFF000000),
-              fontSize: 26,
+              fontSize: 25,
               fontWeight: FontWeight.w900,
-              letterSpacing: 1.8,
+              letterSpacing: 1.6,
             ),
           ),
         ],

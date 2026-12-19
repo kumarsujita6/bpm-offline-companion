@@ -133,7 +133,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Already scanned: EE123456789IN'), findsOneWidget);
-      expect(find.text('1 article scanned'), findsOneWidget);
+      expect(find.text('1 scanned • 1 dup blocked'), findsOneWidget);
 
       // Clear Batch removes the queued article after confirmation.
       await tester.tap(find.text('Clear Batch'));

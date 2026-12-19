@@ -354,18 +354,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Defaults: RPLI, Monthly, ₹1,000, chips [500, 1000, 2000, 5000]
+      // Defaults: RPLI, Monthly, ₹1,000, compact chips [₹500, ₹1k, ₹2k, ₹5k]
       expect(find.text('Monthly Budget (₹)'), findsOneWidget);
-      expect(find.text('₹2,000'), findsOneWidget);
-      expect(find.text('₹5,000'), findsOneWidget);
+      expect(find.text('₹2k'), findsOneWidget);
+      expect(find.text('₹5k'), findsOneWidget);
 
       // Switch to Half-Yearly
       await tester.tap(find.text('Half-Yearly'));
       await tester.pumpAndSettle();
 
       expect(find.text('Half-Yearly Budget (₹)'), findsOneWidget);
-      expect(find.text('₹15,000'), findsOneWidget);
-      expect(find.text('₹25,000'), findsOneWidget);
+      expect(find.text('₹20k'), findsOneWidget);
+      expect(find.text('₹50k'), findsOneWidget);
 
       final scrollable = find
           .descendant(

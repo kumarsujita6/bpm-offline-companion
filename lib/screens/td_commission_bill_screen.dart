@@ -1,18 +1,21 @@
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../models/rates_config.dart';
 import '../models/td_commission_bill.dart';
 import '../services/td_bill_pdf_service.dart';
 import '../services/td_commission_service.dart';
+import '../utils/indian_currency_formatter.dart';
 
 class TdCommissionBillScreen extends StatefulWidget {
   const TdCommissionBillScreen({
     super.key,
     required this.service,
+    this.tdIncentiveRules,
   });
 
   final TdCommissionService service;
+  final TdIncentiveRules? tdIncentiveRules;
 
   @override
   State<TdCommissionBillScreen> createState() => _TdCommissionBillScreenState();
@@ -31,6 +34,8 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
 
   bool _officeExpanded = false;
   bool _isExporting = false;
+
+  TdIncentiveRules get _rules => widget.tdIncentiveRules ?? const TdIncentiveRules();
 
   @override
   void initState() {
@@ -54,11 +59,16 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
     super.dispose();
   }
 
+  double _incentiveFor(TdCommissionEntry e) {
+    final pct = _rules.rateForYears(e.term.years);
+    return ((e.depositAmount * pct) / 100.0 * 100).round() / 100.0;
+  }
+
   double get _totalDeposit =>
       _entries.fold<double>(0.0, (sum, e) => sum + e.depositAmount);
 
   double get _totalIncentive {
-    final raw = _entries.fold<double>(0.0, (sum, e) => sum + e.incentiveAmount);
+    final raw = _entries.fold<double>(0.0, (sum, e) => sum + _incentiveFor(e));
     return (raw * 100).round() / 100.0;
   }
 
@@ -90,6 +100,20 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
       _months = widget.service.getAvailableMonths();
       _entries = widget.service.loadEntriesForMonth(monthKey);
     });
+  }
+
+  Future<void> _rolloverNewMonth() async {
+    final current = TdCommissionService.parseMonthKey(_activeMonth) ?? DateTime.now();
+    final next = DateTime(current.year, current.month + 1, 1);
+    final nextKey = TdCommissionService.formatMonthKey(next);
+    await _switchMonth(nextKey);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Opened $nextKey (BO / SO / HO profile kept).'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   Future<void> _pickCustomMonth() async {
@@ -142,10 +166,7 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                   labelText: 'Year',
                   border: OutlineInputBorder(),
                 ),
-                items: List.generate(
-                  6,
-                  (i) => now.year - 1 + i,
-                )
+                items: List.generate(6, (i) => now.year - 1 + i)
                     .map((y) => DropdownMenuItem(value: y, child: Text('$y')))
                     .toList(),
                 onChanged: (v) {
@@ -213,11 +234,22 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
   }
 
   Future<void> _openEntryDialog({TdCommissionEntry? existing}) async {
+    final prevMonthAccts = widget.service.previousMonthAccountNumbers(_activeMonth);
+    final currentAccts = _entries
+        .where((e) => e.id != existing?.id)
+        .map((e) => e.accountNo.trim().toUpperCase())
+        .toSet();
+
     final saved = await showModalBottomSheet<TdCommissionEntry>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (ctx) => _TdEntryFormSheet(existing: existing),
+      builder: (ctx) => _TdEntryFormSheet(
+        existing: existing,
+        rules: _rules,
+        currentMonthAccounts: currentAccts,
+        previousMonthAccounts: prevMonthAccts,
+      ),
     );
     if (saved == null) return;
 
@@ -232,9 +264,29 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
     }
   }
 
-  Future<void> _deleteEntry(TdCommissionEntry entry) async {
+  Future<void> _deleteEntry(TdCommissionEntry entry, int index) async {
     final updated = await widget.service.deleteEntry(_activeMonth, entry.id);
-    if (mounted) setState(() => _entries = updated);
+    if (!mounted) return;
+    setState(() => _entries = updated);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Removed A/c ${entry.accountNo}'),
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () async {
+              final restored = await widget.service.restoreEntry(
+                _activeMonth,
+                entry,
+                atIndex: index,
+              );
+              if (mounted) setState(() => _entries = restored);
+            },
+          ),
+        ),
+      );
   }
 
   Future<void> _handlePreviewPdf() async {
@@ -246,6 +298,7 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
         monthYear: _activeMonth,
         billDate: _billDate,
         entries: _entries,
+        incentiveRules: _rules,
       );
     } finally {
       if (mounted) setState(() => _isExporting = false);
@@ -261,6 +314,7 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
         monthYear: _activeMonth,
         billDate: _billDate,
         entries: _entries,
+        incentiveRules: _rules,
       );
     } finally {
       if (mounted) setState(() => _isExporting = false);
@@ -291,18 +345,58 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
       appBar: AppBar(
         title: const Text('TD Commission Bill'),
         actions: [
-          if (_entries.isNotEmpty)
-            IconButton(
-              tooltip: 'Clear Current Month',
-              icon: const Icon(Icons.cleaning_services_outlined),
-              onPressed: _confirmStartFreshMonth,
-            ),
+          PopupMenuButton<String>(
+            tooltip: 'Bill Actions',
+            icon: const Icon(Icons.more_vert),
+            onSelected: (value) {
+              switch (value) {
+                case 'new_month':
+                  _rolloverNewMonth();
+                case 'pick_month':
+                  _pickCustomMonth();
+                case 'edit_office':
+                  setState(() => _officeExpanded = true);
+                case 'clear':
+                  _confirmStartFreshMonth();
+              }
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: 'new_month',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.calendar_today_outlined),
+                  title: Text('New Month (Keep Profile)'),
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'pick_month',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.date_range_outlined),
+                  title: Text('Open Other Month / Year'),
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'edit_office',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.account_balance_outlined),
+                  title: Text('Edit Office Profile'),
+                ),
+              ),
+              if (_entries.isNotEmpty)
+                const PopupMenuItem(
+                  value: 'clear',
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.cleaning_services_outlined),
+                    title: Text('Clear Current Month'),
+                  ),
+                ),
+            ],
+          ),
         ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openEntryDialog(),
-        icon: const Icon(Icons.add),
-        label: const Text('Add TD Account'),
       ),
       body: Column(
         children: [
@@ -311,7 +405,7 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
               physics: const BouncingScrollPhysics(
                 parent: AlwaysScrollableScrollPhysics(),
               ),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
               children: [
                 // Office Profile Card
                 Card(
@@ -331,6 +425,7 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                               : 'Enter once — auto-filled in all bills',
                         ),
                         trailing: IconButton(
+                          tooltip: _officeExpanded ? 'Collapse Office Profile' : 'Edit Office Profile',
                           icon: Icon(_officeExpanded ? Icons.expand_less : Icons.edit_outlined),
                           onPressed: () => setState(() => _officeExpanded = !_officeExpanded),
                         ),
@@ -394,7 +489,7 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                // Month & Bill Date Row
+                // Month & Bill Date Row (calendar icon moved cleanly INSIDE Bill Date box)
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(12),
@@ -418,13 +513,7 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                             },
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        IconButton.outlined(
-                          tooltip: 'Other Month / Year',
-                          icon: const Icon(Icons.calendar_month),
-                          onPressed: _pickCustomMonth,
-                        ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 10),
                         Expanded(
                           flex: 2,
                           child: InkWell(
@@ -435,10 +524,12 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                                 labelText: 'Bill Date',
                                 border: OutlineInputBorder(),
                                 isDense: true,
+                                suffixIcon: Icon(Icons.calendar_month, size: 18),
                               ),
                               child: Text(
                                 DateFormat('dd-MM-yyyy').format(_billDate),
-                                style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                                style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w800),
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ),
@@ -447,7 +538,15 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
+                // Compact tenure-wise subtotal strip (1-Yr / 2-Yr / 3-Yr / 5-Yr)
+                if (_entries.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  _TenureSubtotalStrip(
+                    entries: _entries,
+                    incentiveFor: _incentiveFor,
+                  ),
+                ],
+                const SizedBox(height: 10),
                 // Entries List
                 if (_entries.isEmpty)
                   Card(
@@ -455,7 +554,7 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                       padding: const EdgeInsets.all(24),
                       child: Column(
                         children: [
-                          Icon(Icons.receipt_long_outlined, size: 48, color: cs.primary),
+                          Icon(Icons.receipt_long_outlined, size: 46, color: cs.primary),
                           const SizedBox(height: 10),
                           Text(
                             'No TD Accounts for $_activeMonth yet',
@@ -463,7 +562,7 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Tap "+ Add TD Account" to record accounts opened at your BO. They auto-save locally.',
+                            'Tap "Add TD Account" below to record accounts opened at your BO. They auto-save locally.',
                             textAlign: TextAlign.center,
                             style: theme.textTheme.bodySmall,
                           ),
@@ -474,6 +573,8 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                 else
                   ...List.generate(_entries.length, (i) {
                     final e = _entries[i];
+                    final inc = _incentiveFor(e);
+                    final ratePct = _rules.rateForYears(e.term.years);
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Card(
@@ -483,7 +584,7 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               CircleAvatar(
-                                radius: 15,
+                                radius: 14,
                                 backgroundColor: cs.primaryContainer,
                                 child: Text(
                                   '${i + 1}',
@@ -505,20 +606,27 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      'A/c: ${e.accountNo} • PR: ${e.prNo} • ${e.formattedDate}',
-                                      style: theme.textTheme.bodySmall,
+                                      'A/c: ${e.accountNo}',
+                                      style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700),
+                                    ),
+                                    Text(
+                                      'PR: ${e.prNo} • ${e.formattedDate}',
+                                      style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                                     ),
                                     const SizedBox(height: 4),
                                     Wrap(
                                       spacing: 8,
                                       children: [
                                         Text(
-                                          'Deposit: ₹${TdBillPdfService.formatAmount(e.depositAmount)}',
+                                          'Dep: ₹${TdBillPdfService.formatAmount(e.depositAmount)}',
                                           style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700),
                                         ),
                                         Text(
-                                          '${e.term.label} (${e.ratePercent.toStringAsFixed(1)}%)',
-                                          style: theme.textTheme.bodySmall?.copyWith(color: cs.primary, fontWeight: FontWeight.w700),
+                                          '${e.term.label} (${ratePct.toStringAsFixed(1)}%)',
+                                          style: theme.textTheme.bodySmall?.copyWith(
+                                            color: cs.primary,
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -529,7 +637,7 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
                                   Text(
-                                    '₹${TdBillPdfService.formatAmount(e.incentiveAmount)}',
+                                    '₹${TdBillPdfService.formatAmount(inc)}',
                                     style: theme.textTheme.titleMedium?.copyWith(
                                       fontWeight: FontWeight.w900,
                                       color: cs.primary,
@@ -548,7 +656,7 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                                         visualDensity: VisualDensity.compact,
                                         tooltip: 'Delete Entry',
                                         icon: Icon(Icons.delete_outline, size: 20, color: cs.error),
-                                        onPressed: () => _deleteEntry(e),
+                                        onPressed: () => _deleteEntry(e, i),
                                       ),
                                     ],
                                   ),
@@ -563,12 +671,12 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
               ],
             ),
           ),
-          // Live Bottom Total Incentive & PDF Actions Bar
+          // Solid opaque sticky footer — zero yellow glow/peek, equal-height single-line buttons
           Container(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
             decoration: BoxDecoration(
-              color: cs.surfaceContainerHigh,
-              border: Border(top: BorderSide(color: cs.outlineVariant)),
+              color: cs.surface,
+              border: Border(top: BorderSide(color: cs.outlineVariant, width: 1)),
             ),
             child: SafeArea(
               top: false,
@@ -579,13 +687,17 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Total (${_entries.length} A/cs • Dep ₹${TdBillPdfService.formatAmount(_totalDeposit)})',
-                        style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+                      Expanded(
+                        child: Text(
+                          'Total (${_entries.length} A/cs • Dep ₹${TdBillPdfService.formatAmount(_totalDeposit)})',
+                          style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
+                      const SizedBox(width: 8),
                       Text(
                         '₹${TdBillPdfService.formatAmount(totalIncentive)}',
-                        style: theme.textTheme.headlineSmall?.copyWith(
+                        style: theme.textTheme.titleLarge?.copyWith(
                           fontWeight: FontWeight.w900,
                           color: cs.primary,
                         ),
@@ -596,23 +708,47 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                   Text(
                     'Rupees (in words): $wordsOnly',
                     style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(
-                        child: FilledButton.icon(
-                          onPressed: _isExporting ? null : _handlePreviewPdf,
-                          icon: const Icon(Icons.picture_as_pdf),
-                          label: const Text('Preview / Print PDF'),
+                        child: SizedBox(
+                          height: 44,
+                          child: FilledButton.icon(
+                            onPressed: () => _openEntryDialog(),
+                            icon: const Icon(Icons.add, size: 18),
+                            label: const FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text('Add TD Account', maxLines: 1),
+                            ),
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       Expanded(
-                        child: FilledButton.tonalIcon(
+                        child: SizedBox(
+                          height: 44,
+                          child: FilledButton.tonalIcon(
+                            onPressed: _isExporting ? null : _handlePreviewPdf,
+                            icon: const Icon(Icons.picture_as_pdf, size: 18),
+                            label: const FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text('Preview PDF', maxLines: 1),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: IconButton.outlined(
+                          tooltip: 'Share PDF',
                           onPressed: _isExporting ? null : _handleSharePdf,
-                          icon: const Icon(Icons.share),
-                          label: const Text('Share PDF'),
+                          icon: const Icon(Icons.share, size: 18),
                         ),
                       ),
                     ],
@@ -627,10 +763,73 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
   }
 }
 
+class _TenureSubtotalStrip extends StatelessWidget {
+  const _TenureSubtotalStrip({
+    required this.entries,
+    required this.incentiveFor,
+  });
+
+  final List<TdCommissionEntry> entries;
+  final double Function(TdCommissionEntry) incentiveFor;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: TdTermOption.values.map((term) {
+          final bucket = entries.where((e) => e.term == term).toList();
+          final dep = bucket.fold<double>(0, (s, e) => s + e.depositAmount);
+          final inc = bucket.fold<double>(0, (s, e) => s + incentiveFor(e));
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: bucket.isNotEmpty
+                    ? cs.primaryContainer.withValues(alpha: 0.45)
+                    : cs.surfaceContainerHighest.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: cs.outlineVariant),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${term.years}-Yr • ${bucket.length}',
+                    style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  Text(
+                    'Dep ₹${formatIndianNumber(dep.round())} | Comm ₹${TdBillPdfService.formatAmount(inc)}',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 10,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+}
+
 class _TdEntryFormSheet extends StatefulWidget {
-  const _TdEntryFormSheet({this.existing});
+  const _TdEntryFormSheet({
+    this.existing,
+    required this.rules,
+    required this.currentMonthAccounts,
+    required this.previousMonthAccounts,
+  });
 
   final TdCommissionEntry? existing;
+  final TdIncentiveRules rules;
+  final Set<String> currentMonthAccounts;
+  final Set<String> previousMonthAccounts;
 
   @override
   State<_TdEntryFormSheet> createState() => _TdEntryFormSheetState();
@@ -653,7 +852,7 @@ class _TdEntryFormSheetState extends State<_TdEntryFormSheet> {
     _prCtrl = TextEditingController(text: ex?.prNo ?? '');
     _nameCtrl = TextEditingController(text: ex?.depositorName ?? '');
     _depositCtrl = TextEditingController(
-      text: ex != null ? ex.depositAmount.toStringAsFixed(0) : '',
+      text: ex != null ? formatIndianNumber(ex.depositAmount.round()) : '',
     );
     _date = ex?.date ?? DateTime.now();
     _term = ex?.term ?? TdTermOption.oneYear;
@@ -669,8 +868,21 @@ class _TdEntryFormSheetState extends State<_TdEntryFormSheet> {
   }
 
   double get _liveIncentive {
-    final amt = double.tryParse(_depositCtrl.text.trim()) ?? 0.0;
-    return ((amt * _term.ratePercent) / 100.0 * 100).round() / 100.0;
+    final amt = parseIndianAmount(_depositCtrl.text) ?? 0.0;
+    final pct = widget.rules.rateForYears(_term.years);
+    return ((amt * pct) / 100.0 * 100).round() / 100.0;
+  }
+
+  String? get _duplicateWarning {
+    final acct = _accountCtrl.text.trim().toUpperCase();
+    if (acct.isEmpty) return null;
+    if (widget.currentMonthAccounts.contains(acct)) {
+      return 'Warning: Account $acct is already listed in this month\'s bill.';
+    }
+    if (widget.previousMonthAccounts.contains(acct)) {
+      return 'Notice: Account $acct was already claimed in the previous month\'s draft.';
+    }
+    return null;
   }
 
   Future<void> _pickDate() async {
@@ -687,7 +899,7 @@ class _TdEntryFormSheetState extends State<_TdEntryFormSheet> {
 
   void _submit() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final deposit = double.parse(_depositCtrl.text.trim());
+    final deposit = parseIndianAmount(_depositCtrl.text)!;
     final entry = TdCommissionEntry(
       id: widget.existing?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
       accountNo: _accountCtrl.text.trim(),
@@ -705,6 +917,8 @@ class _TdEntryFormSheetState extends State<_TdEntryFormSheet> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final dupWarn = _duplicateWarning;
+    final ratePct = widget.rules.rateForYears(_term.years);
 
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + bottomInset),
@@ -730,6 +944,7 @@ class _TdEntryFormSheetState extends State<_TdEntryFormSheet> {
                         labelText: 'Account No.',
                         border: OutlineInputBorder(),
                       ),
+                      onChanged: (_) => setState(() {}),
                       validator: (v) =>
                           (v == null || v.trim().isEmpty) ? 'Required' : null,
                     ),
@@ -749,6 +964,31 @@ class _TdEntryFormSheetState extends State<_TdEntryFormSheet> {
                   ),
                 ],
               ),
+              if (dupWarn != null) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: cs.secondaryContainer,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.warning_amber_rounded, size: 18, color: cs.onSecondaryContainer),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          dupWarn,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSecondaryContainer,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               InkWell(
                 onTap: _pickDate,
@@ -782,7 +1022,7 @@ class _TdEntryFormSheetState extends State<_TdEntryFormSheet> {
                       controller: _depositCtrl,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       inputFormatters: [
-                        FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                        IndianCurrencyInputFormatter(allowDecimal: true),
                       ],
                       decoration: const InputDecoration(
                         labelText: 'Deposit Amount (₹)',
@@ -791,7 +1031,7 @@ class _TdEntryFormSheetState extends State<_TdEntryFormSheet> {
                       ),
                       onChanged: (_) => setState(() {}),
                       validator: (v) {
-                        final amt = double.tryParse((v ?? '').trim());
+                        final amt = parseIndianAmount(v ?? '');
                         if (amt == null || amt <= 0) return 'Enter amount > 0';
                         return null;
                       },
@@ -811,7 +1051,7 @@ class _TdEntryFormSheetState extends State<_TdEntryFormSheet> {
                           .map(
                             (t) => DropdownMenuItem(
                               value: t,
-                              child: Text('${t.label} (${t.ratePercent}%)'),
+                              child: Text('${t.label} (${widget.rules.rateForYears(t.years)}%)'),
                             ),
                           )
                           .toList(),
@@ -833,7 +1073,7 @@ class _TdEntryFormSheetState extends State<_TdEntryFormSheet> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Incentive (${_term.ratePercent.toStringAsFixed(1)}%)',
+                      'Incentive (${ratePct.toStringAsFixed(1)}%)',
                       style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                     ),
                     Text(

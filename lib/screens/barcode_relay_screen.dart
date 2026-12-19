@@ -1,13 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageRoute;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:printing/printing.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../models/barcode_relay_item.dart';
 import '../services/barcode_relay_service.dart';
+import '../services/device_bridge.dart';
 import '../utils/consignment_validator.dart';
 import 'barcode_display_screen.dart';
 
@@ -32,18 +36,22 @@ class BarcodeRelayScreen extends StatefulWidget {
     super.key,
     required this.relayService,
     this.enableScanner = true,
+    this.startWithFrontCamera = false,
   });
 
   final BarcodeRelayService relayService;
   final bool enableScanner;
+  final bool startWithFrontCamera;
 
   /// Creates an energy-efficient scanner controller tuned to prevent overheating.
-  static MobileScannerController createRelayScannerController() {
+  static MobileScannerController createRelayScannerController({
+    CameraFacing facing = CameraFacing.back,
+  }) {
     return MobileScannerController(
       detectionSpeed: DetectionSpeed.normal,
       detectionTimeoutMs: 750,
       cameraResolution: const Size(1280, 720),
-      facing: CameraFacing.back,
+      facing: facing,
       formats: const [
         BarcodeFormat.code128,
         BarcodeFormat.qrCode,
@@ -62,6 +70,7 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
   MobileScannerController? _scannerController;
 
   late List<BarcodeRelayItem> _items;
+  int _duplicatesBlocked = 0;
   bool _isProcessingScan = false;
   bool _showScanFlash = false;
   String? _scanFlashCode;
@@ -72,7 +81,8 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
   bool _isCameraPaused = false;
   bool _scannerPausedForRelay = false;
   bool _isAppInBackground = false;
-  CameraFacing _preferredFacing = CameraFacing.back;
+  late CameraFacing _preferredFacing =
+      widget.startWithFrontCamera ? CameraFacing.front : CameraFacing.back;
 
   bool get _shouldScannerRun =>
       !_isCameraPaused && !_scannerPausedForRelay && !_isAppInBackground;
@@ -85,7 +95,9 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
     _items = widget.relayService.loadBatch();
 
     if (widget.enableScanner) {
-      _scannerController = BarcodeRelayScreen.createRelayScannerController();
+      _scannerController = BarcodeRelayScreen.createRelayScannerController(
+        facing: _preferredFacing,
+      );
     }
   }
 
@@ -154,6 +166,7 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
 
   void _triggerScanSuccessFeedback(String articleNumber) {
     HapticFeedback.mediumImpact();
+    unawaited(DeviceBridge.playScanTone(isDuplicate: false));
     _scanFlashTimer?.cancel();
     setState(() {
       _showScanFlash = true;
@@ -161,13 +174,13 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
     });
     _scanFlashTimer = Timer(const Duration(milliseconds: 550), () {
       if (!mounted) return;
-      setState(() {
-        _showScanFlash = false;
-      });
+      setState(() => _showScanFlash = false);
     });
   }
 
   void _showDuplicateToast(String articleNumber) {
+    HapticFeedback.heavyImpact();
+    unawaited(DeviceBridge.playScanTone(isDuplicate: true));
     final now = DateTime.now();
     if (_lastDuplicateCode == articleNumber &&
         _lastDuplicateToastAt != null &&
@@ -177,6 +190,7 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
     _lastDuplicateCode = articleNumber;
     _lastDuplicateToastAt = now;
     if (!mounted) return;
+    setState(() => _duplicatesBlocked++);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -297,7 +311,53 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
     if (confirmed != true) return;
     final cleared = await widget.relayService.clearBatch();
     if (!mounted) return;
-    setState(() => _items = cleared);
+    setState(() {
+      _items = cleared;
+      _duplicatesBlocked = 0;
+    });
+  }
+
+  Future<void> _exportCsv() async {
+    if (_items.isEmpty) return;
+    final csv = BarcodeRelayService.buildManifestCsv(_items);
+    final stamp = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [
+          XFile.fromData(
+            utf8.encode(csv),
+            mimeType: 'text/csv',
+            name: 'Barcode_Manifest_$stamp.csv',
+          ),
+        ],
+        subject: 'Barcode Relay CSV Manifest ($stamp)',
+      ),
+    );
+  }
+
+  Future<void> _exportManifestPdf() async {
+    if (_items.isEmpty) return;
+    final stamp = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
+    await Printing.layoutPdf(
+      name: 'Barcode_Manifest_$stamp.pdf',
+      onLayout: (_) => BarcodeRelayService.buildManifestPdfBytes(
+        _items,
+        duplicatesBlocked: _duplicatesBlocked,
+      ),
+    );
+  }
+
+  Future<void> _saveSessionSnapshot() async {
+    final session = await widget.relayService.archiveCurrentBatch(
+      duplicatesBlocked: _duplicatesBlocked,
+    );
+    if (!mounted || session == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Saved session "${session.title}" (${session.scannedCount} articles).'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   Future<void> _openOfficeScanRelay({int initialIndex = 0}) async {
@@ -326,40 +386,97 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
     await _startScannerIfAllowed();
   }
 
+  String get _sessionCounterLabel {
+    final base = '${_items.length} scanned';
+    if (_duplicatesBlocked > 0) {
+      return '$base • $_duplicatesBlocked dup blocked';
+    }
+    return base;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final countLabel =
-        '${_items.length} ${_items.length == 1 ? 'article' : 'articles'} scanned';
+    final countLabel = _duplicatesBlocked > 0
+        ? _sessionCounterLabel
+        : '${_items.length} ${_items.length == 1 ? 'article' : 'articles'} scanned';
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Batch Barcode Relay'),
         actions: [
+          if (_items.isNotEmpty)
+            PopupMenuButton<String>(
+              tooltip: 'Export / Session Options',
+              icon: const Icon(Icons.more_vert),
+              onSelected: (v) {
+                switch (v) {
+                  case 'csv':
+                    _exportCsv();
+                  case 'pdf':
+                    _exportManifestPdf();
+                  case 'save':
+                    _saveSessionSnapshot();
+                }
+              },
+              itemBuilder: (_) => [
+                const PopupMenuItem(
+                  value: 'csv',
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.table_view_outlined),
+                    title: Text('Share CSV Manifest'),
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'pdf',
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.picture_as_pdf_outlined),
+                    title: Text('Printable Manifest PDF'),
+                  ),
+                ),
+                if (widget.relayService.repository != null)
+                  const PopupMenuItem(
+                    value: 'save',
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.history),
+                      title: Text('Save Session to History'),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+      body: Column(
+        children: [
+          // Visible session counter chip (dark/light high-contrast!)
           Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: Center(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                 decoration: BoxDecoration(
-                  color: cs.onPrimary.withValues(alpha: 0.18),
+                  color: _duplicatesBlocked > 0
+                      ? cs.secondaryContainer
+                      : cs.primaryContainer.withValues(alpha: 0.65),
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Text(
                   countLabel,
                   style: theme.textTheme.labelMedium?.copyWith(
-                    color: cs.onPrimary,
+                    color: _duplicatesBlocked > 0
+                        ? cs.onSecondaryContainer
+                        : cs.onPrimaryContainer,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
             ),
           ),
-        ],
-      ),
-      body: Column(
-        children: [
           if (widget.enableScanner && _scannerController != null)
             _buildScannerCard(theme, cs, countLabel),
           Expanded(
@@ -367,10 +484,10 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
               physics: const BouncingScrollPhysics(
                 parent: AlwaysScrollableScrollPhysics(),
               ),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
               children: [
                 _buildManualEntryCard(theme),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 _buildBatchListCard(theme, cs),
               ],
             ),
@@ -399,7 +516,7 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
   Widget _buildScannerCard(ThemeData theme, ColorScheme cs, String countLabel) {
     final controller = _scannerController!;
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      margin: const EdgeInsets.fromLTRB(16, 6, 16, 4),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
@@ -412,7 +529,7 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(
-            height: 210,
+            height: 205,
             width: double.infinity,
             child: Stack(
               fit: StackFit.expand,

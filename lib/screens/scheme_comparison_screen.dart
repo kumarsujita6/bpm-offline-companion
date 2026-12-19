@@ -5,15 +5,18 @@ import 'package:share_plus/share_plus.dart';
 import '../calculators/plan_finder_calculator.dart';
 import '../calculators/small_savings_calculator.dart';
 import '../models/rates_config.dart';
+import '../utils/indian_currency_formatter.dart';
 import '../widgets/age_or_dob_input.dart';
 
 class SchemeComparisonScreen extends StatefulWidget {
   const SchemeComparisonScreen({
     super.key,
     required this.ratesConfig,
+    this.initialIsOdia = false,
   });
 
   final RatesConfig ratesConfig;
+  final bool initialIsOdia;
 
   @override
   State<SchemeComparisonScreen> createState() => _SchemeComparisonScreenState();
@@ -29,13 +32,17 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
   PaymentMode _paymentMode = PaymentMode.monthly;
   int? _effectiveAge = 30;
   TermFilter _termFilter = TermFilter.all;
+  late bool _lumpSumOdia = widget.initialIsOdia;
+  bool _includeScss = false;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
-    _budgetCtrl = TextEditingController(text: _defaultBudgetFor(_paymentMode));
-    _lumpSumCtrl = TextEditingController(text: '100000');
+    _budgetCtrl = TextEditingController(
+      text: formatIndianNumber(_defaultBudgetIntFor(_paymentMode)),
+    );
+    _lumpSumCtrl = TextEditingController(text: formatIndianNumber(100000));
   }
 
   @override
@@ -46,43 +53,50 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
     super.dispose();
   }
 
-  static String _defaultBudgetFor(PaymentMode mode) {
+  static int _defaultBudgetIntFor(PaymentMode mode) {
     return switch (mode) {
-      PaymentMode.monthly => '1000',
-      PaymentMode.quarterly => '5000',
-      PaymentMode.halfYearly => '10000',
-      PaymentMode.yearly => '20000',
+      PaymentMode.monthly => 1000,
+      PaymentMode.quarterly => 5000,
+      PaymentMode.halfYearly => 10000,
+      PaymentMode.yearly => 20000,
     };
   }
 
   static List<int> _quickChipsFor(PaymentMode mode) {
     return switch (mode) {
       PaymentMode.monthly => const [500, 1000, 2000, 5000],
-      PaymentMode.quarterly => const [2000, 3000, 5000, 10000],
-      PaymentMode.halfYearly => const [5000, 10000, 15000, 25000],
+      PaymentMode.quarterly => const [2000, 5000, 10000, 20000],
+      PaymentMode.halfYearly => const [5000, 10000, 20000, 50000],
       PaymentMode.yearly => const [10000, 20000, 50000, 100000],
     };
+  }
+
+  static String _shortAmtChip(int amt) {
+    if (amt >= 100000) return '₹${amt ~/ 100000}L';
+    if (amt >= 1000) return '₹${amt ~/ 1000}k';
+    return '₹$amt';
   }
 
   void _onPaymentModeChanged(PaymentMode next) {
     if (next == _paymentMode) return;
     HapticFeedback.selectionClick();
-    final prevDefault = _defaultBudgetFor(_paymentMode);
+    final prevDefault = _defaultBudgetIntFor(_paymentMode);
+    final currentVal = parseIndianAmount(_budgetCtrl.text)?.round();
     setState(() {
-      if (_budgetCtrl.text.trim() == prevDefault) {
-        _budgetCtrl.text = _defaultBudgetFor(next);
+      if (currentVal == prevDefault) {
+        _budgetCtrl.text = formatIndianNumber(_defaultBudgetIntFor(next));
       }
       _paymentMode = next;
     });
   }
 
   double? _parsedBudget() {
-    final v = double.tryParse(_budgetCtrl.text.replaceAll(',', '').trim());
+    final v = parseIndianAmount(_budgetCtrl.text);
     return (v != null && v > 0) ? v : null;
   }
 
   double? _parsedLumpSum() {
-    final v = double.tryParse(_lumpSumCtrl.text.replaceAll(',', '').trim());
+    final v = parseIndianAmount(_lumpSumCtrl.text);
     return (v != null && v > 0) ? v : null;
   }
 
@@ -107,7 +121,7 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
     LumpSumComparisonResult res,
   ) async {
     HapticFeedback.selectionClick();
-    final text = calc.buildLumpSumShareText(res);
+    final text = calc.buildLumpSumShareText(res, isOdia: _lumpSumOdia);
     await SharePlus.instance.share(
       ShareParams(
         text: text,
@@ -118,8 +132,7 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
+    final cs = Theme.of(context).colorScheme;
 
     return Scaffold(
       appBar: AppBar(
@@ -172,11 +185,11 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
       physics: const BouncingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
       ),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -191,14 +204,14 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
                     setState(() => _planCategory = v.first);
                   },
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 Text(
                   'Customer Profile & Budget',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 AgeOrDobInput(
                   initialAge: 30,
                   ageLabel: 'Customer Age (Next Bday)',
@@ -206,81 +219,97 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
                   onEffectiveAgeChanged: (nextAge) =>
                       setState(() => _effectiveAge = nextAge),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 Text(
                   'Payment Frequency',
                   style: theme.textTheme.labelLarge?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: PaymentMode.values.map((mode) {
-                    final selected = mode == _paymentMode;
-                    return ChoiceChip(
-                      label: Text(
-                        mode.labelEn,
-                        style: TextStyle(
-                          fontWeight:
-                              selected ? FontWeight.w800 : FontWeight.w600,
-                        ),
-                      ),
-                      selected: selected,
-                      onSelected: (_) => _onPaymentModeChanged(mode),
-                    );
-                  }).toList(),
+                const SizedBox(height: 6),
+                // Balanced 2x2 grid — never strands "Yearly" alone on row 2
+                Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: _freqTile(PaymentMode.monthly)),
+                        const SizedBox(width: 8),
+                        Expanded(child: _freqTile(PaymentMode.quarterly)),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(child: _freqTile(PaymentMode.halfYearly)),
+                        const SizedBox(width: 8),
+                        Expanded(child: _freqTile(PaymentMode.yearly)),
+                      ],
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 TextField(
                   controller: _budgetCtrl,
                   keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: [IndianCurrencyInputFormatter()],
                   decoration: InputDecoration(
                     labelText: '${_paymentMode.labelEn} Budget (₹)',
                     prefixText: '₹ ',
                     border: const OutlineInputBorder(),
+                    isDense: true,
                   ),
                   onChanged: (_) => setState(() {}),
                 ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
+                const SizedBox(height: 8),
+                Row(
                   children: quickChips
                       .map(
-                        (amt) => ActionChip(
-                          label: Text(formatInr(amt)),
-                          onPressed: () {
-                            HapticFeedback.selectionClick();
-                            setState(() => _budgetCtrl.text = '$amt');
-                          },
+                        (amt) => Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            child: ActionChip(
+                              visualDensity: VisualDensity.compact,
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(_shortAmtChip(amt)),
+                              ),
+                              onPressed: () {
+                                HapticFeedback.selectionClick();
+                                setState(
+                                  () => _budgetCtrl.text = formatIndianNumber(amt),
+                                );
+                              },
+                            ),
+                          ),
                         ),
                       )
                       .toList(),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 Text(
                   'Filter by Term',
                   style: theme.textTheme.labelLarge?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: TermFilter.values.map((filter) {
-                      final selected = filter == _termFilter;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
+                const SizedBox(height: 6),
+                Row(
+                  children: TermFilter.values.map((filter) {
+                    final selected = filter == _termFilter;
+                    return Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
                         child: ChoiceChip(
-                          label: Text(
-                            filter.label,
-                            style: TextStyle(
-                              fontWeight:
-                                  selected ? FontWeight.w800 : FontWeight.w600,
+                          visualDensity: VisualDensity.compact,
+                          showCheckmark: false,
+                          label: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              filter.label,
+                              style: TextStyle(
+                                fontWeight:
+                                    selected ? FontWeight.w800 : FontWeight.w600,
+                              ),
                             ),
                           ),
                           selected: selected,
@@ -289,9 +318,9 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
                             setState(() => _termFilter = filter);
                           },
                         ),
-                      );
-                    }).toList(),
-                  ),
+                      ),
+                    );
+                  }).toList(),
                 ),
               ],
             ),
@@ -316,7 +345,7 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
           )
         else if (finderResult != null) ...[
           _PinnedRdBaselineCard(result: finderResult),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           Row(
             children: [
               Expanded(
@@ -335,7 +364,7 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
                   visualDensity: VisualDensity.compact,
                 ),
                 icon: const Icon(Icons.share, size: 16),
-                label: const Text('Share on WhatsApp'),
+                label: const Text('Share'),
               ),
             ],
           ),
@@ -365,7 +394,7 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(
-                  'No $_planCategory plans match "${_termFilter.label}" for Age $age. Try selecting All Terms.',
+                  'No $_planCategory plans match "${_termFilter.label}" for Age $age. Try selecting All.',
                   style: theme.textTheme.bodyMedium,
                 ),
               ),
@@ -375,15 +404,28 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
               _MatchedRpliCard(option: filteredOptions[i]),
               if (i < filteredOptions.length - 1) const SizedBox(height: 12),
             ],
-          const SizedBox(height: 16),
-          OutlinedButton.icon(
-            onPressed: () =>
-                _sharePlanFinder(calc, finderResult!, filteredOptions),
-            icon: const Icon(Icons.share),
-            label: const Text('Share on WhatsApp'),
-          ),
         ],
       ],
+    );
+  }
+
+  Widget _freqTile(PaymentMode mode) {
+    final selected = mode == _paymentMode;
+    return ChoiceChip(
+      visualDensity: VisualDensity.compact,
+      showCheckmark: false,
+      label: SizedBox(
+        width: double.infinity,
+        child: Text(
+          mode.labelEn,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+          ),
+        ),
+      ),
+      selected: selected,
+      onSelected: (_) => _onPaymentModeChanged(mode),
     );
   }
 
@@ -391,60 +433,89 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
     final theme = Theme.of(context);
     final calc = PlanFinderCalculator(widget.ratesConfig);
     final principal = _parsedLumpSum();
-    final comparison =
-        principal != null ? calc.compareLumpSum(principal) : null;
+    final comparison = principal != null
+        ? calc.compareLumpSum(principal, includeScss: _includeScss)
+        : null;
 
     return ListView(
       physics: const BouncingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
       ),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'One-Time Deposit Amount',
+                  _lumpSumOdia ? 'ଏକକାଳୀନ ଜମା ରାଶି' : 'One-Time Deposit Amount',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 TextField(
                   controller: _lumpSumCtrl,
                   keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(
-                    labelText: 'Deposit Amount (₹)',
+                  inputFormatters: [IndianCurrencyInputFormatter()],
+                  decoration: InputDecoration(
+                    labelText: _lumpSumOdia ? 'ଜମା ରାଶି (₹)' : 'Deposit Amount (₹)',
                     prefixText: '₹ ',
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
+                    isDense: true,
                   ),
                   onChanged: (_) => setState(() {}),
                 ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
+                const SizedBox(height: 8),
+                // Compact single-row presets: ₹25k, ₹50k, ₹1L, ₹2L, ₹5L
+                Row(
                   children: const [25000, 50000, 100000, 200000, 500000]
                       .map(
-                        (amt) => ActionChip(
-                          label: Text(formatInr(amt)),
-                          onPressed: () {
-                            HapticFeedback.selectionClick();
-                            setState(() => _lumpSumCtrl.text = '$amt');
-                          },
+                        (amt) => Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            child: ActionChip(
+                              visualDensity: VisualDensity.compact,
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(_shortAmtChip(amt)),
+                              ),
+                              onPressed: () {
+                                HapticFeedback.selectionClick();
+                                setState(
+                                  () => _lumpSumCtrl.text = formatIndianNumber(amt),
+                                );
+                              },
+                            ),
+                          ),
                         ),
                       )
                       .toList(),
+                ),
+                const SizedBox(height: 6),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text(
+                    _lumpSumOdia ? 'ବରିଷ୍ଠ ନାଗରିକ (60+)' : 'Senior Citizen (60+)',
+                    style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    _lumpSumOdia
+                        ? 'SCSS (8.2% ତ୍ରୈମାସିକ ଦେୟ) ଅନ୍ତର୍ଭୁକ୍ତ କରନ୍ତୁ'
+                        : 'Include SCSS (8.2% quarterly payout)',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  value: _includeScss,
+                  onChanged: (v) => setState(() => _includeScss = v),
                 ),
               ],
             ),
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         if (comparison == null)
           const Card(
             child: Padding(
@@ -457,30 +528,45 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen>
             children: [
               Expanded(
                 child: Text(
-                  'TD, MIS, NSC & KVP Comparison',
-                  style: theme.textTheme.titleMedium?.copyWith(
+                  _lumpSumOdia
+                      ? 'ଯୋଜନା ତୁଳନା'
+                      : (_includeScss
+                          ? 'TD, MIS, SCSS, NSC & KVP'
+                          : 'TD, MIS, NSC & KVP'),
+                  style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
+              SegmentedButton<bool>(
+                showSelectedIcon: false,
+                style: const ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                segments: const [
+                  ButtonSegment(value: false, label: Text('EN')),
+                  ButtonSegment(value: true, label: Text('ଓଡ଼ିଆ')),
+                ],
+                selected: {_lumpSumOdia},
+                onSelectionChanged: (v) => setState(() => _lumpSumOdia = v.first),
+              ),
+              const SizedBox(width: 8),
               FilledButton.icon(
                 onPressed: () => _shareLumpSum(calc, comparison),
-                icon: const Icon(Icons.share, size: 18),
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.share, size: 16),
                 label: const Text('Share'),
               ),
             ],
           ),
           const SizedBox(height: 10),
           for (var i = 0; i < comparison.items.length; i++) ...[
-            _LumpSumCard(item: comparison.items[i]),
+            _LumpSumCard(item: comparison.items[i], isOdia: _lumpSumOdia),
             if (i < comparison.items.length - 1) const SizedBox(height: 10),
           ],
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: () => _shareLumpSum(calc, comparison),
-            icon: const Icon(Icons.share),
-            label: const Text('Share Lump Sum Summary on WhatsApp'),
-          ),
         ],
       ],
     );
@@ -513,7 +599,7 @@ class _PinnedRdBaselineCard extends StatelessWidget {
         side: BorderSide(color: cs.primary.withValues(alpha: 0.45), width: 1.5),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -550,7 +636,23 @@ class _PinnedRdBaselineCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: const Color(0xFF16A34A).withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Text(
+                'Guaranteed interest (Govt notified rate)',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF15803D),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
@@ -567,7 +669,7 @@ class _PinnedRdBaselineCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
@@ -608,7 +710,7 @@ class _MatchedRpliCard extends StatelessWidget {
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -640,7 +742,7 @@ class _MatchedRpliCard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
-                      vertical: 5,
+                      vertical: 4,
                     ),
                     decoration: BoxDecoration(
                       color: beatsBg,
@@ -663,9 +765,45 @@ class _MatchedRpliCard extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: cs.secondaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    'Illustrative / non-guaranteed bonus',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSecondaryContainer,
+                    ),
+                  ),
+                ),
+                if (option.exceedsBudget)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: cs.errorContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      'Min SA exceeds budget',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: cs.onErrorContainer,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               decoration: BoxDecoration(
                 color: cs.primary.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(12),
@@ -686,13 +824,14 @@ class _MatchedRpliCard extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(
                   child: _MetricTile(
                     label: 'Matched Sum Assured',
                     value: formatInr(option.matchedSumAssured),
+                    subtext: 'Modal pre-GST: ${formatInr(option.basePremiumBeforeGst)}',
                   ),
                 ),
                 Expanded(
@@ -704,7 +843,14 @@ class _MatchedRpliCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
+            Text(
+              'GST Yr 1 (${option.gstYear1Percent.toStringAsFixed(2)}%): ${formatInr(option.gstYear1, decimals: 2)}  •  Yr 2+ (${option.gstYear2PlusPercent.toStringAsFixed(2)}%): ${formatInr(option.gstYear2Plus, decimals: 2)}  •  Payable Yr 2+: ${formatInr(option.netPayableYear2Plus)}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
@@ -725,7 +871,7 @@ class _MatchedRpliCard extends StatelessWidget {
               ],
             ),
             if (option.isCalculatedViaModalRebate) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Text(
                 'Calculated via standard modal rebate',
                 style: theme.textTheme.labelSmall?.copyWith(
@@ -735,7 +881,7 @@ class _MatchedRpliCard extends StatelessWidget {
               ),
             ],
             if (option.survivalSchedule.isNotEmpty) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
@@ -769,9 +915,10 @@ class _MatchedRpliCard extends StatelessWidget {
 }
 
 class _LumpSumCard extends StatelessWidget {
-  const _LumpSumCard({required this.item});
+  const _LumpSumCard({required this.item, required this.isOdia});
 
   final LumpSumComparisonItem item;
+  final bool isOdia;
 
   @override
   Widget build(BuildContext context) {
@@ -788,7 +935,7 @@ class _LumpSumCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    item.schemeName,
+                    isOdia ? item.schemeNameOr : item.schemeName,
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
@@ -804,7 +951,7 @@ class _LumpSumCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Text(
-                    '${item.interestRate.toStringAsFixed(1)}% • ${item.tenureLabel}',
+                    '${item.interestRate.toStringAsFixed(1)}% • ${isOdia ? item.tenureLabelOr : item.tenureLabel}',
                     style: theme.textTheme.labelMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                       color: cs.primary,
@@ -813,34 +960,49 @@ class _LumpSumCard extends StatelessWidget {
                 ),
               ],
             ),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: cs.secondaryContainer.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                isOdia ? item.payoutStyleLabelOr : item.payoutStyleLabel,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: cs.onSecondaryContainer,
+                ),
+              ),
+            ),
             const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(
                   child: _MetricTile(
-                    label: item.periodicLabel,
+                    label: isOdia ? item.periodicLabelOr : item.periodicLabel,
                     value: item.periodicValueDisplay,
                   ),
                 ),
                 Expanded(
                   child: _MetricTile(
-                    label: 'Total Interest',
+                    label: isOdia ? 'ମୋଟ ସୁଧ' : 'Total Interest',
                     value: '+${formatInr(item.totalInterest.round())}',
                   ),
                 ),
                 Expanded(
                   child: _MetricTile(
-                    label: 'Total Return',
+                    label: isOdia ? 'ମୋଟ ଫେରସ୍ତ' : 'Total Return',
                     value: formatInr(item.totalReturn.round()),
                     emphasize: true,
                   ),
                 ),
               ],
             ),
-            if (item.note != null) ...[
+            if ((isOdia ? item.noteOr : item.note) != null) ...[
               const SizedBox(height: 6),
               Text(
-                item.note!,
+                (isOdia ? item.noteOr : item.note)!,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: cs.onSurfaceVariant,
                 ),

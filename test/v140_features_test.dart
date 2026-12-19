@@ -184,23 +184,23 @@ void main() {
       // Should include Gram Santosh (7 maturity options for age 30) + Gram Sumangal (15 & 20 yr)
       expect(res.options.length, 9);
 
-      // Check Gram Santosh Mat 35 (5-Yr)
+      // Check Gram Santosh Mat 35 (5-Yr): rounds down strictly within ₹1,000 budget
       final gs5 = res.options.firstWhere(
         (o) => o.policyType == PolicyType.gramSantosh && o.termYears == 5,
       );
-      expect(gs5.matchedSumAssured, 60000);
-      expect(gs5.exactMonthlyPremium, 1032);
-      expect(gs5.estimatedMaturityValue.round(), 74400);
-      expect(gs5.beatsRd, isTrue);
+      expect(gs5.matchedSumAssured, 50000);
+      expect(gs5.exactMonthlyPremium, lessThanOrEqualTo(1000));
+      expect(gs5.exceedsBudget, isFalse);
+      expect(gs5.estimatedMaturityValue.round(), 62000); // 50k + 50*48*5
 
-      // Check Gram Santosh Mat 40 (10-Yr)
+      // Check Gram Santosh Mat 40 (10-Yr): rounds down strictly within ₹1,000 budget
       final gs10 = res.options.firstWhere(
         (o) => o.policyType == PolicyType.gramSantosh && o.termYears == 10,
       );
-      expect(gs10.matchedSumAssured, 120000);
-      expect(gs10.exactMonthlyPremium, 1002);
-      expect(gs10.estimatedMaturityValue.round(), 177600);
-      expect(gs10.beatsRd, isTrue);
+      expect(gs10.matchedSumAssured, 110000);
+      expect(gs10.exactMonthlyPremium, lessThanOrEqualTo(1000));
+      expect(gs10.exceedsBudget, isFalse);
+      expect(gs10.estimatedMaturityValue.round(), 162800); // 110k + 110*48*10
 
       // Check Gram Santosh Mat 50 (20-Yr)
       final gs20 = res.options.firstWhere(

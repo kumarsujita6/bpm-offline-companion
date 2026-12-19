@@ -74,18 +74,28 @@ void main() {
     expect(find.text('PLI & RPLI Insurance Calculator'), findsOneWidget);
     expect(find.text('Article Tracker'), findsNothing);
 
-    await tester.scrollUntilVisible(find.text('Barcode Relay'), 200);
+    await tester.scrollUntilVisible(
+      find.text('Barcode Relay'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Barcode Relay'), findsOneWidget);
 
+    final homeScroll = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(
       find.text('Developed & Hosted by Sujit Kumar Mishra'),
       200,
+      scrollable: homeScroll,
     );
     expect(find.text('Developed & Hosted by Sujit Kumar Mishra'), findsOneWidget);
 
-    await tester.scrollUntilVisible(find.text('5-Yr RD'), -300);
+    await tester.scrollUntilVisible(
+      find.text('5-Yr RD').first,
+      -300,
+      scrollable: homeScroll,
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('5-Yr RD'));
+    await tester.tap(find.text('5-Yr RD').first);
     await tester.pumpAndSettle();
 
     expect(find.text('Customer Summary Card'), findsOneWidget);
@@ -239,6 +249,9 @@ void main() {
 
     expect(find.text('Custom GitHub Raw rates.json URL'), findsOneWidget);
 
+    await tester.tap(find.text('Settings & About'));
+    await tester.pumpAndSettle();
+
     final scrollable = find
         .descendant(
           of: find.byType(ListView).last,
@@ -322,11 +335,11 @@ void main() {
     expect(find.text('Beats RD'), findsWidgets);
 
     await tester.scrollUntilVisible(
-      find.text('Short (5–10 Yr)'),
+      find.text('5–10 Yr'),
       -200,
       scrollable: verticalListScrollable,
     );
-    await tester.tap(find.text('Short (5–10 Yr)'));
+    await tester.tap(find.text('5–10 Yr'));
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
