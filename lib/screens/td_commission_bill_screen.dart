@@ -345,8 +345,8 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                                 controller: _boCtrl,
                                 textCapitalization: TextCapitalization.words,
                                 decoration: const InputDecoration(
-                                  labelText: 'B.O. Name',
-                                  hintText: 'e.g. Ghodapalan',
+                                  labelText: 'BO Name',
+                                  hintText: 'e.g. Your Branch Office',
                                   border: OutlineInputBorder(),
                                   isDense: true,
                                 ),
@@ -359,8 +359,8 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                                       controller: _soCtrl,
                                       textCapitalization: TextCapitalization.words,
                                       decoration: const InputDecoration(
-                                        labelText: 'S.O. Name',
-                                        hintText: 'e.g. KabiSuryanagar',
+                                        labelText: 'SO Name',
+                                        hintText: 'e.g. Your Sub Office',
                                         border: OutlineInputBorder(),
                                         isDense: true,
                                       ),
@@ -372,8 +372,8 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                                       controller: _hoCtrl,
                                       textCapitalization: TextCapitalization.words,
                                       decoration: const InputDecoration(
-                                        labelText: 'H.O. Name',
-                                        hintText: 'e.g. Berhampur',
+                                        labelText: 'HO Name',
+                                        hintText: 'e.g. Your Head Office',
                                         border: OutlineInputBorder(),
                                         isDense: true,
                                       ),
@@ -463,7 +463,7 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Tap "+ Add TD Account" to record accounts opened at your B.O. They auto-save locally.',
+                            'Tap "+ Add TD Account" to record accounts opened at your BO. They auto-save locally.',
                             textAlign: TextAlign.center,
                             style: theme.textTheme.bodySmall,
                           ),

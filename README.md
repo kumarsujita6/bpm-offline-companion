@@ -2,6 +2,8 @@
 
 100% offline-first Android companion app (`com.indiapost.bpmhelper`) built with Flutter for India Post **Gramin Dak Sevak Branch Postmasters (GDS BPMs)** operating in remote areas with poor network connectivity.
 
+> **Disclaimer:** Independent personal productivity utility; not affiliated with, endorsed by, or an official app of India Post / Department of Posts. Always verify final figures against official DARPAN/Finacle/McCamish systems and current DoP circulars.
+
 ## Features
 - **100% Offline Calculators**: On first launch, `assets/data/rates.json` is stored in `SharedPreferences`; all calculations read exclusively from local storage with zero internet required.
 - **Small Savings Calculators**:

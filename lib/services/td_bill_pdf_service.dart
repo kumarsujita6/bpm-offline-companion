@@ -283,7 +283,7 @@ class TdBillPdfService {
                   border: pw.Border.all(color: PdfColors.grey800, width: 0.8),
                 ),
                 child: pw.Text(
-                  'B.O Date Stamp',
+                  'BO Date Stamp',
                   textAlign: pw.TextAlign.center,
                   style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey800),
                 ),

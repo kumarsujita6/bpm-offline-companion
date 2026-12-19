@@ -88,6 +88,7 @@ class SlipGenerator {
     }
     buf.writeln('Rates: $quarterLabel');
     buf.writeln('Generated: ${DateFormat('dd-MMM-yyyy HH:mm').format(DateTime.now())}');
+    buf.writeln(isOdia ? AppInfo.slipDisclaimerOr : AppInfo.slipDisclaimerEn);
     buf.writeln(AppInfo.slipFooter);
     return buf.toString().trim();
   }
@@ -284,6 +285,11 @@ class SlipGenerator {
             style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
           ),
           pw.SizedBox(height: 4),
+          pw.Text(
+            isOdia ? AppInfo.slipDisclaimerOr : AppInfo.slipDisclaimerEn,
+            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
+          ),
+          pw.SizedBox(height: 2),
           pw.Text(
             AppInfo.slipFooter,
             style: pw.TextStyle(

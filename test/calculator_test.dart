@@ -392,9 +392,9 @@ void main() {
       );
       await service.saveOfficeProfile(profile);
       final loaded = service.loadOfficeProfile();
-      expect(loaded.formattedBo, 'Ghodapalan B.O.');
-      expect(loaded.formattedSo, 'KabiSuryanagar S.O.');
-      expect(loaded.formattedHo, 'Berhampur H.O.');
+      expect(loaded.formattedBo, 'Ghodapalan BO');
+      expect(loaded.formattedSo, 'KabiSuryanagar SO');
+      expect(loaded.formattedHo, 'Berhampur HO');
 
       final decEntries = List.generate(
         30,

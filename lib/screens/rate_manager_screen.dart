@@ -616,6 +616,21 @@ class _RateManagerScreenState extends State<RateManagerScreen> {
                     AppInfo.creditLine2,
                     style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                   ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerHighest.withValues(alpha: 0.65),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: cs.outlineVariant),
+                    ),
+                    child: Text(
+                      AppInfo.disclaimerEn,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 14),
                   if (_updateCheckMessage != null) ...[
                     Container(
