@@ -108,7 +108,13 @@ void main() {
       'bpm_rates_last_synced_quarter_v1': '2026-Q3',
     });
     final prefs = await SharedPreferences.getInstance();
-    final client = _FakeHttpClient((_) async => http.Response(jsonEncode(refreshedMap), 200));
+    final client = _FakeHttpClient(
+      (_) async => http.Response(
+        jsonEncode(refreshedMap),
+        200,
+        headers: const {'content-type': 'application/json; charset=utf-8'},
+      ),
+    );
     final service = RateSyncService(
       prefs: prefs,
       httpClient: client,
@@ -148,7 +154,13 @@ void main() {
 
     SharedPreferences.setMockInitialValues({'bpm_rates_json_v1': raw});
     final prefs = await SharedPreferences.getInstance();
-    final client = _FakeHttpClient((_) async => http.Response(jsonEncode(newerMap), 200));
+    final client = _FakeHttpClient(
+      (_) async => http.Response(
+        jsonEncode(newerMap),
+        200,
+        headers: const {'content-type': 'application/json; charset=utf-8'},
+      ),
+    );
     final service = RateSyncService(
       prefs: prefs,
       httpClient: client,

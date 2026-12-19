@@ -50,9 +50,17 @@ void main() {
 
       final fakeClient = _FakeHttpClient((req) async {
         if (req.url.toString().contains('bad.json')) {
-          return http.Response('{"invalid": true}', 200);
+          return http.Response(
+            '{"invalid": true}',
+            200,
+            headers: const {'content-type': 'application/json; charset=utf-8'},
+          );
         }
-        return http.Response(jsonEncode(modifiedMap), 200);
+        return http.Response(
+          jsonEncode(modifiedMap),
+          200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        );
       });
 
       final service = RateSyncService(prefs: prefs, httpClient: fakeClient);
@@ -104,7 +112,11 @@ void main() {
       // 2. Same quarter_label and last_verified_date returns null (no redundant update)
       final sameClient = _FakeHttpClient((req) async {
         expect(req.url.toString(), RateSyncService.defaultGithubUrl);
-        return http.Response(bundledRawJson, 200);
+        return http.Response(
+          bundledRawJson,
+          200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        );
       });
       final sameService = RateSyncService(prefs: prefs, httpClient: sameClient);
       expect(await sameService.tryAutoSyncOnStartup(), isNull);
@@ -115,7 +127,13 @@ void main() {
       newerMap['last_verified_date'] = '2027-01-01';
       (newerMap['small_savings'] as Map<String, dynamic>)['rd_5yr']['rate'] = 6.8;
 
-      final newerClient = _FakeHttpClient((_) async => http.Response(jsonEncode(newerMap), 200));
+      final newerClient = _FakeHttpClient(
+        (_) async => http.Response(
+          jsonEncode(newerMap),
+          200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        ),
+      );
       final newerService = RateSyncService(prefs: prefs, httpClient: newerClient);
       final updated = await newerService.tryAutoSyncOnStartup();
       expect(updated, isNotNull);

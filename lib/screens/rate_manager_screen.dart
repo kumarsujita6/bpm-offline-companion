@@ -5,8 +5,10 @@ import 'package:intl/intl.dart';
 import '../constants/app_info.dart';
 import '../models/rates_config.dart';
 import '../services/app_updater_service.dart';
+import '../services/device_bridge.dart';
 import '../services/rate_sync_service.dart';
 import '../widgets/app_update_dialog.dart';
+import '../widgets/rates_diff_sheet.dart';
 
 class RateManagerScreen extends StatefulWidget {
   const RateManagerScreen({
@@ -228,7 +230,20 @@ class _RateManagerScreenState extends State<RateManagerScreen> {
     });
     try {
       final url = _githubUrlController.text.trim();
-      final synced = await widget.rateSyncService.syncFromGithub(url: url);
+      final candidate = await widget.rateSyncService.fetchRemoteCandidate(url: url);
+      if (!mounted) return;
+      final apply = await showRatesDiffPreviewSheet(context, candidateResult: candidate);
+      if (!apply || !mounted) {
+        setState(() {
+          _statusMessage = 'Sync cancelled — local rates unchanged.';
+          _statusIsError = false;
+        });
+        return;
+      }
+      final synced = await widget.rateSyncService.applyCandidate(
+        candidate.candidate,
+        saveUrl: url,
+      );
       _githubUrlController.text = widget.rateSyncService.getGithubUrl();
       _populateControllersFrom(synced);
       widget.onRatesUpdated(synced);
@@ -244,6 +259,46 @@ class _RateManagerScreenState extends State<RateManagerScreen> {
       });
     } finally {
       if (mounted) setState(() => _isSyncing = false);
+    }
+  }
+
+  Future<void> _exportRatesJson() async {
+    try {
+      await widget.rateSyncService.exportActiveRates();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _statusMessage = 'Export failed: $e';
+        _statusIsError = true;
+      });
+    }
+  }
+
+  Future<void> _importRatesJson() async {
+    try {
+      final picked = await DeviceBridge.pickJsonFile();
+      if (picked == null || picked.trim().isEmpty) return;
+      final candidate = widget.rateSyncService.parseImportCandidate(
+        picked,
+        sourceLabel: 'Imported rates.json',
+      );
+      if (!mounted) return;
+      final apply = await showRatesDiffPreviewSheet(context, candidateResult: candidate);
+      if (!apply || !mounted) return;
+      final applied = await widget.rateSyncService.applyCandidate(candidate.candidate);
+      _populateControllersFrom(applied);
+      widget.onRatesUpdated(applied);
+      setState(() {
+        _rates = applied;
+        _statusMessage = 'Imported rates applied (${applied.quarterLabel}).';
+        _statusIsError = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _statusMessage = 'Import rejected: $e';
+        _statusIsError = true;
+      });
     }
   }
 
@@ -420,6 +475,26 @@ class _RateManagerScreenState extends State<RateManagerScreen> {
                           )
                         : const Icon(Icons.sync),
                     label: Text(_isSyncing ? 'Checking...' : 'Check for Latest Rates'),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _exportRatesJson,
+                          icon: const Icon(Icons.upload_file_outlined, size: 18),
+                          label: const Text('Export JSON'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _importRatesJson,
+                          icon: const Icon(Icons.download_outlined, size: 18),
+                          label: const Text('Import JSON'),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 8),
                   ExpansionTile(

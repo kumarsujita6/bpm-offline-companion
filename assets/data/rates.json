@@ -1,11 +1,107 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "effective_from": "2026-10-01",
+  "effective_to": "2026-12-31",
   "quarter_label": "Q3 FY 2026-27 (01 Oct 2026 - 31 Dec 2026)",
   "last_verified_date": "2026-12-14",
+  "source_circular": "Ministry of Finance (DEA) Q3 FY 2026-27 notification & indiapost.gov.in/banking-services/savings",
+  "gst_circular_note": "Exempt (0%) w.e.f. 22-09-2025 per MoF Notification No. 16/2025-CT(R) & DoP Circular (legacy pre-22.09.2025 slabs were 4.5% Yr1, 2.25% Yr2+). Editable in Rate Manager.",
   "sources": {
     "small_savings": "Ministry of Finance (DEA) Q3 FY 2026-27 notification & indiapost.gov.in/banking-services/savings",
     "pli_rpli_bonus_and_rules": "indiapost.gov.in/insurance-services/pli & rpli; MoF Notification 16/2025-CT(R) (0% GST w.e.f. 22-09-2025)",
     "pli_rpli_tables": "Official India Post PLI/RPLI Premium Table PDFs on indiapost.gov.in"
+  },
+  "rules": {
+    "td_incentive_percent": {
+      "1_yr": 0.5,
+      "2_yr": 1.0,
+      "3_yr": 1.0,
+      "5_yr": 2.0
+    },
+    "modal_fallback_note": "Official modal PDF tables are used where published. For PLI plans publishing only Monthly tables (Suraksha, Sumangal, Yugal Suraksha), Q=M*3, HY=M*6*0.99, Y=M*12*0.98 safeguard applies; confirm pli_rpli_rules.modal_rebate_percent.quarterly (0.5%) against official DoP circular.",
+    "quick_reference": {
+      "sb": {
+        "title": "Post Office Savings Account (SB)",
+        "limits": "Min ₹500 | No maximum limit",
+        "tenure": "Open-ended",
+        "lock_in": "None (silent after 3 FY without transaction)",
+        "premature_closure": "Close anytime; ₹500 min balance required",
+        "nomination": "Mandatory at account opening",
+        "eligibility": "Individual adult, joint (up to 3), or minor 10+ (guardian <10)"
+      },
+      "rd_5yr": {
+        "title": "5-Year Recurring Deposit (RD)",
+        "limits": "Min ₹100/mo (multiples of ₹10) | No max",
+        "tenure": "5 years (60 monthly deposits)",
+        "lock_in": "3 years before premature closure",
+        "premature_closure": "Allowed after 3 yrs at SB rate; >4 defaults discontinue account (revival needed)",
+        "nomination": "Available at opening or later",
+        "eligibility": "Adult, joint (up to 3), or minor 10+ (guardian <10)"
+      },
+      "ssa": {
+        "title": "Sukanya Samriddhi Account (SSA)",
+        "limits": "Min ₹250/yr | Max ₹1,50,000/yr",
+        "tenure": "15 yrs deposits; matures at 21 yrs from opening",
+        "lock_in": "Partial withdrawal up to 50% after age 18 (higher education)",
+        "premature_closure": "Marriage at 18+, death, or extreme compassionate grounds",
+        "nomination": "Not applicable (solely benefits girl child)",
+        "eligibility": "Girl child below 10 years (max 2 accounts per family)"
+      },
+      "td": {
+        "title": "National Savings Time Deposit (TD)",
+        "limits": "Min ₹1,000 (multiples of ₹100) | No max",
+        "tenure": "1, 2, 3, or 5 years (annual payout, quarterly compounded)",
+        "lock_in": "6 months (5-Yr TD eligible for Sec 80C)",
+        "premature_closure": "6-12 mos: SB rate; >1 yr: TD rate minus 2% (confirm latest circular)",
+        "nomination": "Available at opening or later",
+        "eligibility": "Adult, joint (up to 3), or minor 10+ (guardian <10)"
+      },
+      "mis": {
+        "title": "Monthly Income Scheme (MIS)",
+        "limits": "Min ₹1,000 | Max ₹9L Single, ₹15L Joint",
+        "tenure": "5 years (monthly interest payout)",
+        "lock_in": "1 year from deposit date",
+        "premature_closure": "1-3 yrs: 2% deduction; 3-5 yrs: 1% deduction",
+        "nomination": "Available at opening or later",
+        "eligibility": "Adult, joint (up to 3), or minor 10+ (guardian <10)"
+      },
+      "scss": {
+        "title": "Senior Citizens Savings Scheme (SCSS)",
+        "limits": "Min ₹1,000 | Max ₹30,00,000",
+        "tenure": "5 years (extendable in 3-yr blocks)",
+        "lock_in": "Quarterly interest payout",
+        "premature_closure": "<1 yr: no interest; 1-2 yrs: 1.5% deduction; 2-5 yrs: 1% deduction",
+        "nomination": "Available at opening or later",
+        "eligibility": "Age 60+ (55-60 retired civilian; 50-60 retired defence)"
+      },
+      "ppf": {
+        "title": "Public Provident Fund (PPF)",
+        "limits": "Min ₹500/yr | Max ₹1,50,000/yr",
+        "tenure": "15 years (extendable in 5-yr blocks)",
+        "lock_in": "5 FY for premature closure (specific grounds)",
+        "premature_closure": "After 5 FY for illness/education/residency with 1% interest cut",
+        "nomination": "Available at opening or later",
+        "eligibility": "Resident Indian adult or guardian for minor (1 account only)"
+      },
+      "nsc": {
+        "title": "National Savings Certificate (NSC VIII)",
+        "limits": "Min ₹1,000 (multiples of ₹100) | No max",
+        "tenure": "5 years (annual compounding, paid at maturity)",
+        "lock_in": "5 years (eligible under Sec 80C)",
+        "premature_closure": "Generally only on death, forfeiture by pledgee, or court order",
+        "nomination": "Available at opening or later",
+        "eligibility": "Adult, joint (up to 3), or minor 10+ (guardian <10)"
+      },
+      "kvp": {
+        "title": "Kisan Vikas Patra (KVP)",
+        "limits": "Min ₹1,000 (multiples of ₹100) | No max",
+        "tenure": "Doubles in 115 months",
+        "lock_in": "2 years 6 months",
+        "premature_closure": "Allowed after 2.5 yrs (or death/court order) at scheduled value",
+        "nomination": "Available at opening or later",
+        "eligibility": "Adult, joint (up to 3), or minor 10+ (guardian <10)"
+      }
+    }
   },
   "small_savings": {
     "sb": {

@@ -271,7 +271,13 @@ void main() {
       // Bundled rates.json has last_verified_date = 2026-12-14 (2026-Q4)
       SharedPreferences.setMockInitialValues({'bpm_rates_json_v1': bundledRawJson});
       final prefs = await SharedPreferences.getInstance();
-      final client = _FakeHttpClient((_) async => http.Response(bundledRawJson, 200));
+      final client = _FakeHttpClient(
+        (_) async => http.Response(
+          bundledRawJson,
+          200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        ),
+      );
       final service = RateSyncService(prefs: prefs, httpClient: client);
 
       // Same quarter (2026-Q4) -> no reminder
