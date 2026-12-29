@@ -25,12 +25,68 @@ void main() {
       expect(ConsignmentValidator.validate(' ee123456789in '), isNull);
 
       expect(ConsignmentValidator.isStandardUpuFormat('EE123456789IN'), isTrue);
+      expect(ConsignmentValidator.isStandardUpuFormat('RO012345678IN'), isTrue);
+      expect(ConsignmentValidator.isStandardUpuFormat('CO987654321IN'), isTrue);
+      expect(ConsignmentValidator.isStandardUpuFormat('EO112233445IN'), isTrue);
       expect(ConsignmentValidator.isStandardUpuFormat('1234567890123'), isFalse);
+
+      // Mail bag labels and non-blocking classifier
+      expect(ConsignmentValidator.isMailBagLabel('LBK1234567890'), isTrue);
+      expect(ConsignmentValidator.isMailBagLabel('CB12345678901'), isTrue);
+      expect(ConsignmentValidator.validate('LBK1234567890'), isNull);
+      expect(ConsignmentValidator.validate('CB12345678901'), isNull);
+      expect(ConsignmentValidator.classifyLabel('EE123456789IN'), 'S10 Article');
+      expect(ConsignmentValidator.classifyLabel('LBK1234567890'), 'Mail Bag');
+      expect(ConsignmentValidator.classifyLabel('12345678'), 'Postal Code');
+
+      // Code 39 asterisk-wrapped values, control chars, whitespace, and lowercase
+      expect(ConsignmentValidator.normalize('*RO123456789IN*'), 'RO123456789IN');
+      expect(
+        ConsignmentValidator.normalize('  *ee123456789in*\r\n\x1d '),
+        'EE123456789IN',
+      );
+      expect(ConsignmentValidator.validate('*EE123456789IN*'), isNull);
+      expect(ConsignmentValidator.validate('EE*123456789IN'), isNotNull);
+      expect(
+        ConsignmentValidator.extractFromBarcode(' *RO123456789IN* '),
+        'RO123456789IN',
+      );
+      expect(
+        ConsignmentValidator.extractFromBarcode('*lbk1234567890*\n'),
+        'LBK1234567890',
+      );
 
       expect(ConsignmentValidator.extractFromBarcode(' rk987654321in '), 'RK987654321IN');
       expect(
         ConsignmentValidator.extractFromBarcode('https://indiapost.gov.in/track?no=CP112233445IN'),
         'CP112233445IN',
+      );
+    });
+
+    test('debounces repeated scans of the same code while accepting new codes immediately', () {
+      final tracker = ScanCooldownTracker(cooldown: const Duration(seconds: 2));
+      final t0 = DateTime(2026, 12, 29, 10, 0, 0);
+
+      expect(tracker.shouldEmit('EE123456789IN', now: t0), isTrue);
+      // Same code within 2s cooldown is suppressed
+      expect(
+        tracker.shouldEmit('EE123456789IN', now: t0.add(const Duration(milliseconds: 500))),
+        isFalse,
+      );
+      // Different code in batch mode is accepted immediately
+      expect(
+        tracker.shouldEmit('RO012345678IN', now: t0.add(const Duration(milliseconds: 600))),
+        isTrue,
+      );
+      // First code still within its 2s cooldown even after another code scanned
+      expect(
+        tracker.shouldEmit('EE123456789IN', now: t0.add(const Duration(milliseconds: 1500))),
+        isFalse,
+      );
+      // After 2s cooldown expires, same code is allowed again
+      expect(
+        tracker.shouldEmit('EE123456789IN', now: t0.add(const Duration(seconds: 2))),
+        isTrue,
       );
     });
   });
@@ -83,19 +139,61 @@ void main() {
       await service.clearBatch();
       expect(service.loadBatch(), isEmpty);
     });
+
+    test('accepts Code 39 asterisk-wrapped S10, mail bag labels, and domestic postal slips while rejecting noise', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final service = BarcodeRelayService(prefs: prefs);
+
+      final s10 = await service.addArticle('*RO123456789IN*');
+      expect(s10.status, BatchAddStatus.added);
+      expect(s10.articleNumber, 'RO123456789IN');
+
+      final bag1 = await service.addArticle('*lbk1234567890*\n');
+      expect(bag1.status, BatchAddStatus.added);
+      expect(bag1.articleNumber, 'LBK1234567890');
+
+      final bag2 = await service.addArticle('CB12345678901');
+      expect(bag2.status, BatchAddStatus.added);
+      expect(bag2.articleNumber, 'CB12345678901');
+
+      final domestic = await service.addArticle('EMO/2026:01');
+      expect(domestic.status, BatchAddStatus.added);
+      expect(domestic.articleNumber, 'EMO/2026:01');
+
+      final shortNoise = await service.addArticle('12');
+      expect(shortNoise.status, BatchAddStatus.invalid);
+    });
   });
 
   group('BarcodeRelayScreen & BarcodeDisplayScreen UI', () {
-    test('configures MobileScannerController for low-heat scanning', () {
+    test('configures MobileScannerController with all 1D postal & 2D formats and responsive timing', () {
       final controller = BarcodeRelayScreen.createRelayScannerController();
       addTearDown(controller.dispose);
       expect(
         controller.formats,
-        const [BarcodeFormat.code128, BarcodeFormat.qrCode],
+        containsAll(const [
+          BarcodeFormat.code128,
+          BarcodeFormat.code39,
+          BarcodeFormat.code93,
+          BarcodeFormat.itf14,
+          BarcodeFormat.codabar,
+          BarcodeFormat.ean13,
+          BarcodeFormat.ean8,
+          BarcodeFormat.qrCode,
+          BarcodeFormat.dataMatrix,
+        ]),
       );
       expect(controller.detectionSpeed, DetectionSpeed.normal);
-      expect(controller.detectionTimeoutMs, 750);
+      expect(controller.detectionTimeoutMs, 250);
       expect(controller.cameraResolution, const Size(1280, 720));
+      expect(controller.autoZoom, isFalse);
+
+      final frontController = BarcodeRelayScreen.createRelayScannerController(
+        facing: CameraFacing.front,
+      );
+      addTearDown(frontController.dispose);
+      expect(frontController.facing, CameraFacing.front);
     });
 
     testWidgets('adds manual rescue articles, prevents duplicates, and clears batch', (tester) async {
@@ -176,7 +274,13 @@ void main() {
       expect(barcodeWidget.color, const Color(0xFF000000));
       expect(barcodeWidget.backgroundColor, const Color(0xFFFFFFFF));
 
-      // Toggle symbology to QR Code and back.
+      // Toggle symbology to Code 39, QR Code, and back to Code 128.
+      await tester.tap(find.text('Code 39'));
+      await tester.pumpAndSettle();
+      final code39Widget = tester.widget<BarcodeWidget>(find.byType(BarcodeWidget));
+      expect(code39Widget.color, const Color(0xFF000000));
+      expect(code39Widget.backgroundColor, const Color(0xFFFFFFFF));
+
       await tester.tap(find.text('QR Code'));
       await tester.pumpAndSettle();
       expect(find.byType(BarcodeWidget), findsOneWidget);

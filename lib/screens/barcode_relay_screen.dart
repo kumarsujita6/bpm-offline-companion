@@ -15,14 +15,17 @@ import '../services/device_bridge.dart';
 import '../utils/consignment_validator.dart';
 import 'barcode_display_screen.dart';
 
-/// Auto-uppercases article input while stripping whitespace safely.
+/// Auto-uppercases article input while stripping whitespace and edge Code 39 asterisks.
 class _UpperCaseTrimFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
-    final cleaned = newValue.text.toUpperCase().replaceAll(RegExp(r'\s+'), '');
+    final cleaned = newValue.text
+        .toUpperCase()
+        .replaceAll(RegExp(r'\s+'), '')
+        .replaceAll(RegExp(r'^\*+|\*+$'), '');
     final clampedOffset = newValue.selection.baseOffset.clamp(0, cleaned.length);
     return TextEditingValue(
       text: cleaned,
@@ -43,19 +46,32 @@ class BarcodeRelayScreen extends StatefulWidget {
   final bool enableScanner;
   final bool startWithFrontCamera;
 
-  /// Creates an energy-efficient scanner controller tuned to prevent overheating.
+  /// Explicit list of 1D India Post/postal and 2D symbologies enabled offline.
+  static const List<BarcodeFormat> supportedFormats = [
+    BarcodeFormat.code128,
+    BarcodeFormat.code39,
+    BarcodeFormat.code93,
+    BarcodeFormat.itf14,
+    BarcodeFormat.codabar,
+    BarcodeFormat.ean13,
+    BarcodeFormat.ean8,
+    BarcodeFormat.upcA,
+    BarcodeFormat.upcE,
+    BarcodeFormat.qrCode,
+    BarcodeFormat.dataMatrix,
+  ];
+
+  /// Creates a responsive, offline-ready scanner controller tuned for 1D India Post barcodes.
   static MobileScannerController createRelayScannerController({
     CameraFacing facing = CameraFacing.back,
   }) {
     return MobileScannerController(
       detectionSpeed: DetectionSpeed.normal,
-      detectionTimeoutMs: 750,
+      detectionTimeoutMs: 250,
       cameraResolution: const Size(1280, 720),
       facing: facing,
-      formats: const [
-        BarcodeFormat.code128,
-        BarcodeFormat.qrCode,
-      ],
+      autoZoom: false,
+      formats: supportedFormats,
     );
   }
 
@@ -76,8 +92,15 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
   String? _scanFlashCode;
   Timer? _scanFlashTimer;
 
-  String? _lastDuplicateCode;
-  DateTime? _lastDuplicateToastAt;
+  final ScanCooldownTracker _duplicateCooldown = ScanCooldownTracker(
+    cooldown: const Duration(seconds: 2),
+  );
+  final ScanCooldownTracker _invalidCooldown = ScanCooldownTracker(
+    cooldown: const Duration(seconds: 2),
+  );
+  double _zoomScale = 0.0;
+  Offset? _focusTapPoint;
+  Timer? _focusIndicatorTimer;
   bool _isCameraPaused = false;
   bool _scannerPausedForRelay = false;
   bool _isAppInBackground = false;
@@ -105,6 +128,7 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _scanFlashTimer?.cancel();
+    _focusIndicatorTimer?.cancel();
     _manualCtrl.dispose();
     _scannerController?.dispose();
     super.dispose();
@@ -142,6 +166,9 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
     try {
       await controller.stop();
     } catch (_) {}
+    if (mounted && _zoomScale != 0.0) {
+      setState(() => _zoomScale = 0.0);
+    }
   }
 
   Future<void> _startScannerIfAllowed() async {
@@ -178,17 +205,12 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
     });
   }
 
-  void _showDuplicateToast(String articleNumber) {
-    HapticFeedback.heavyImpact();
-    unawaited(DeviceBridge.playScanTone(isDuplicate: true));
-    final now = DateTime.now();
-    if (_lastDuplicateCode == articleNumber &&
-        _lastDuplicateToastAt != null &&
-        now.difference(_lastDuplicateToastAt!) < const Duration(seconds: 2)) {
+  void _showDuplicateToast(String articleNumber, {bool enforceCooldown = true}) {
+    if (enforceCooldown && !_duplicateCooldown.shouldEmit(articleNumber)) {
       return;
     }
-    _lastDuplicateCode = articleNumber;
-    _lastDuplicateToastAt = now;
+    HapticFeedback.heavyImpact();
+    unawaited(DeviceBridge.playScanTone(isDuplicate: true));
     if (!mounted) return;
     setState(() => _duplicatesBlocked++);
     ScaffoldMessenger.of(context)
@@ -202,10 +224,33 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
       );
   }
 
+  void _showInvalidToast(String rawCandidate) {
+    final key = rawCandidate.isEmpty ? '_empty_' : rawCandidate;
+    if (!_invalidCooldown.shouldEmit(key)) return;
+    final preview = rawCandidate.length > 24
+        ? '${rawCandidate.substring(0, 24)}…'
+        : rawCandidate;
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            preview.isEmpty
+                ? 'Ignored unreadable barcode'
+                : 'Ignored invalid code: $preview',
+          ),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(milliseconds: 1500),
+        ),
+      );
+  }
+
   Future<void> _onDetect(BarcodeCapture capture) async {
     if (_isProcessingScan || !_shouldScannerRun) return;
     _isProcessingScan = true;
     try {
+      String? firstInvalid;
       for (final barcode in capture.barcodes) {
         final raw = barcode.rawValue ?? barcode.displayValue ?? '';
         if (raw.trim().isEmpty) continue;
@@ -222,12 +267,48 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
             _showDuplicateToast(result.articleNumber);
             return;
           case BatchAddStatus.invalid:
+            firstInvalid ??= result.articleNumber;
             continue;
         }
+      }
+      if (firstInvalid != null) {
+        _showInvalidToast(firstInvalid);
       }
     } finally {
       _isProcessingScan = false;
     }
+  }
+
+  Future<void> _setZoomScale(double value) async {
+    final controller = _scannerController;
+    final clamped = value.clamp(0.0, 1.0);
+    setState(() => _zoomScale = clamped);
+    if (controller == null || _isCameraPaused) return;
+    try {
+      await controller.setZoomScale(clamped);
+    } catch (_) {}
+  }
+
+  Future<void> _handleTapToFocus(TapUpDetails details, BoxConstraints constraints) async {
+    final controller = _scannerController;
+    if (controller == null || _isCameraPaused) return;
+    final width = constraints.maxWidth;
+    final height = constraints.maxHeight;
+    if (width <= 0 || height <= 0) return;
+
+    final dx = (details.localPosition.dx / width).clamp(0.0, 1.0);
+    final dy = (details.localPosition.dy / height).clamp(0.0, 1.0);
+
+    _focusIndicatorTimer?.cancel();
+    setState(() => _focusTapPoint = details.localPosition);
+    _focusIndicatorTimer = Timer(const Duration(milliseconds: 650), () {
+      if (!mounted) return;
+      setState(() => _focusTapPoint = null);
+    });
+
+    try {
+      await controller.setFocusPoint(Offset(dx, dy));
+    } catch (_) {}
   }
 
   Future<void> _switchCamera() async {
@@ -238,6 +319,9 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
       final dir = controller.value.cameraDirection;
       if (dir == CameraFacing.front || dir == CameraFacing.back) {
         _preferredFacing = dir;
+      }
+      if (mounted && _zoomScale != 0.0) {
+        setState(() => _zoomScale = 0.0);
       }
     } catch (_) {
       if (!mounted) return;
@@ -268,7 +352,7 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
         setState(() => _items = result.items);
         _triggerScanSuccessFeedback(result.articleNumber);
       case BatchAddStatus.duplicate:
-        _showDuplicateToast(result.articleNumber);
+        _showDuplicateToast(result.articleNumber, enforceCooldown: false);
       case BatchAddStatus.invalid:
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
@@ -531,148 +615,186 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
           SizedBox(
             height: 205,
             width: double.infinity,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                MobileScanner(
-                  controller: controller,
-                  onDetect: _onDetect,
-                  errorBuilder: (context, error) {
-                    return ColoredBox(
-                      color: Colors.black87,
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Text(
-                            error.errorDetails?.message ??
-                                'Camera unavailable or permission denied. Use Manual Rescue Entry below.',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: Colors.white),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-                if (_isCameraPaused)
-                  const ColoredBox(
-                    color: Color(0xE6111315),
-                    child: Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.pause_circle_outline,
-                              color: Colors.white70,
-                              size: 40,
-                            ),
-                            SizedBox(height: 8),
-                            Text(
-                              'Camera Paused',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 15,
+            child: LayoutBuilder(
+              builder: (context, constraints) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (details) => _handleTapToFocus(details, constraints),
+                    child: MobileScanner(
+                      controller: controller,
+                      onDetect: _onDetect,
+                      errorBuilder: (context, error) {
+                        return ColoredBox(
+                          color: Colors.black87,
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    error.errorDetails?.message ??
+                                        'Camera unavailable or permission denied. Use Manual Rescue Entry below.',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(color: Colors.white),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  OutlinedButton.icon(
+                                    onPressed: _startScannerIfAllowed,
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: Colors.white,
+                                      side: const BorderSide(color: Colors.white54),
+                                    ),
+                                    icon: const Icon(Icons.refresh, size: 18),
+                                    label: const Text('Retry Camera'),
+                                  ),
+                                ],
                               ),
                             ),
-                            SizedBox(height: 2),
-                            Text(
-                              'Tap Resume Camera below to continue scanning',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  )
-                else
-                  IgnorePointer(
-                    child: Center(
-                      child: Container(
-                        width: 240,
-                        height: 110,
-                        decoration: BoxDecoration(
-                          border: Border.all(
-                            color: _showScanFlash
-                                ? const Color(0xFF00E676)
-                                : Colors.amberAccent,
-                            width: _showScanFlash ? 3.5 : 2.5,
                           ),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
+                        );
+                      },
                     ),
                   ),
-                if (_showScanFlash)
-                  IgnorePointer(
-                    child: AnimatedOpacity(
-                      opacity: _showScanFlash ? 1.0 : 0.0,
-                      duration: const Duration(milliseconds: 120),
-                      child: Container(
-                        color: const Color(0xFF00C853).withValues(alpha: 0.28),
-                        alignment: Alignment.center,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF1B5E20),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
+                  if (_isCameraPaused)
+                    const ColoredBox(
+                      color: Color(0xE6111315),
+                      child: Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(16),
+                          child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(
-                                Icons.check_circle,
-                                color: Colors.white,
-                                size: 18,
+                              Icon(
+                                Icons.pause_circle_outline,
+                                color: Colors.white70,
+                                size: 40,
                               ),
-                              const SizedBox(width: 6),
+                              SizedBox(height: 8),
                               Text(
-                                'Added ${_scanFlashCode ?? ''}',
-                                style: const TextStyle(
+                                'Camera Paused',
+                                style: TextStyle(
                                   color: Colors.white,
                                   fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              SizedBox(height: 2),
+                              Text(
+                                'Tap Resume Camera below to continue scanning',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
                                 ),
                               ),
                             ],
                           ),
                         ),
                       ),
+                    )
+                  else
+                    IgnorePointer(
+                      child: Center(
+                        child: FractionallySizedBox(
+                          widthFactor: 0.88,
+                          child: Container(
+                            height: 104,
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                color: _showScanFlash
+                                    ? const Color(0xFF00E676)
+                                    : Colors.amberAccent,
+                                width: _showScanFlash ? 3.5 : 2.2,
+                              ),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                Positioned(
-                  left: 10,
-                  top: 10,
-                  child: IgnorePointer(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
+                  if (_focusTapPoint != null && !_isCameraPaused)
+                    Positioned(
+                      left: (_focusTapPoint!.dx - 22).clamp(0, constraints.maxWidth - 44),
+                      top: (_focusTapPoint!.dy - 22).clamp(0, constraints.maxHeight - 44),
+                      child: IgnorePointer(
+                        child: Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            border: Border.all(color: Colors.white, width: 2),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
                       ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.72),
-                        borderRadius: BorderRadius.circular(16),
+                    ),
+                  if (_showScanFlash)
+                    IgnorePointer(
+                      child: AnimatedOpacity(
+                        opacity: _showScanFlash ? 1.0 : 0.0,
+                        duration: const Duration(milliseconds: 120),
+                        child: Container(
+                          color: const Color(0xFF00C853).withValues(alpha: 0.28),
+                          alignment: Alignment.center,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1B5E20),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.check_circle,
+                                  color: Colors.white,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Added ${_scanFlashCode ?? ''}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
-                      child: Text(
-                        countLabel,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 12,
+                    ),
+                  Positioned(
+                    left: 10,
+                    top: 10,
+                    child: IgnorePointer(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.72),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Text(
+                          countLabel,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           ValueListenableBuilder<MobileScannerState>(
@@ -691,45 +813,82 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
               return Container(
                 color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                child: Row(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      child: _isCameraPaused
-                          ? FilledButton.icon(
-                              onPressed: _toggleCameraPause,
-                              icon: const Icon(Icons.play_arrow_rounded),
-                              label: const Text(
-                                'Resume Camera',
-                                style: TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                            )
-                          : FilledButton.tonalIcon(
-                              onPressed: _toggleCameraPause,
-                              icon: const Icon(Icons.pause_rounded),
-                              label: const Text(
-                                'Pause Camera',
-                                style: TextStyle(fontWeight: FontWeight.w700),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _isCameraPaused
+                              ? FilledButton.icon(
+                                  onPressed: _toggleCameraPause,
+                                  icon: const Icon(Icons.play_arrow_rounded),
+                                  label: const Text(
+                                    'Resume Camera',
+                                    style: TextStyle(fontWeight: FontWeight.w700),
+                                  ),
+                                )
+                              : FilledButton.tonalIcon(
+                                  onPressed: _toggleCameraPause,
+                                  icon: const Icon(Icons.pause_rounded),
+                                  label: const Text(
+                                    'Pause Camera',
+                                    style: TextStyle(fontWeight: FontWeight.w700),
+                                  ),
+                                ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonalIcon(
+                          onPressed: _isCameraPaused ? null : _switchCamera,
+                          icon: const Icon(Icons.cameraswitch),
+                          label: Text(
+                            isFrontCamera ? 'Front' : 'Rear',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        if (!isFrontCamera) ...[
+                          const SizedBox(width: 8),
+                          IconButton.filledTonal(
+                            tooltip: torchOn
+                                ? 'Turn Off Flashlight'
+                                : 'Turn On Flashlight',
+                            onPressed:
+                                torchAvailable ? () => controller.toggleTorch() : null,
+                            icon: Icon(torchOn ? Icons.flash_on : Icons.flash_off),
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (!_isCameraPaused) ...[
+                      const SizedBox(height: 2),
+                      SizedBox(
+                        height: 28,
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.zoom_in,
+                              size: 16,
+                              color: cs.onSurfaceVariant,
+                            ),
+                            Expanded(
+                              child: Slider(
+                                value: _zoomScale,
+                                onChanged: state.isRunning ? _setZoomScale : null,
                               ),
                             ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton.tonalIcon(
-                      onPressed: _isCameraPaused ? null : _switchCamera,
-                      icon: const Icon(Icons.cameraswitch),
-                      label: Text(
-                        isFrontCamera ? 'Front' : 'Rear',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    if (!isFrontCamera) ...[
-                      const SizedBox(width: 8),
-                      IconButton.filledTonal(
-                        tooltip: torchOn
-                            ? 'Turn Off Flashlight'
-                            : 'Turn On Flashlight',
-                        onPressed:
-                            torchAvailable ? () => controller.toggleTorch() : null,
-                        icon: Icon(torchOn ? Icons.flash_on : Icons.flash_off),
+                            SizedBox(
+                              width: 36,
+                              child: Text(
+                                '${(_zoomScale * 100).round()}%',
+                                textAlign: TextAlign.end,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ],
@@ -879,7 +1038,7 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
                       ),
                     ),
                     subtitle: Text(
-                      '${_items[i].isDone ? 'Scanned in Relay • ' : ''}Added ${DateFormat('hh:mm a').format(_items[i].scannedAt)}',
+                      '${ConsignmentValidator.classifyLabel(_items[i].articleNumber)} • ${_items[i].isDone ? 'Scanned in Relay • ' : ''}Added ${DateFormat('hh:mm a').format(_items[i].scannedAt)}',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: cs.onSurfaceVariant,
                       ),

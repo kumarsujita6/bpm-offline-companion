@@ -32,6 +32,29 @@ class BatchAddResult {
   final String? errorMessage;
 }
 
+/// Per-code debounce helper for batch scanning feedback so repeated detections
+/// of the same barcode stay quiet during [cooldown], while new codes pass immediately.
+class ScanCooldownTracker {
+  ScanCooldownTracker({this.cooldown = const Duration(seconds: 2)});
+
+  final Duration cooldown;
+  final Map<String, DateTime> _lastSeen = {};
+
+  /// Returns `true` if [code] is allowed to trigger feedback/processing at [now].
+  bool shouldEmit(String code, {DateTime? now}) {
+    final ts = now ?? DateTime.now();
+    _lastSeen.removeWhere((_, last) => ts.difference(last) >= cooldown);
+    final previous = _lastSeen[code];
+    if (previous != null && ts.difference(previous) < cooldown) {
+      return false;
+    }
+    _lastSeen[code] = ts;
+    return true;
+  }
+
+  void clear() => _lastSeen.clear();
+}
+
 /// Offline local batch queue and persistence for Batch Barcode Relay.
 class BarcodeRelayService {
   BarcodeRelayService({
@@ -40,7 +63,7 @@ class BarcodeRelayService {
   });
 
   static const String _batchStorageKey = 'bpm_barcode_relay_batch_v1';
-  static final RegExp _scanPayloadRegex = RegExp(r'^[A-Z0-9\-_/]{6,32}$');
+  static final RegExp _scanPayloadRegex = RegExp(r'^[A-Z0-9\-_/.:]{4,40}$');
 
   final SharedPreferences prefs;
   final LocalDataRepository? repository;

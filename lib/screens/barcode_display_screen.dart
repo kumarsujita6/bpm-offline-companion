@@ -10,6 +10,7 @@ import '../services/device_bridge.dart';
 
 enum RelayBarcodeSymbology {
   code128,
+  code39,
   qrCode,
 }
 
@@ -286,16 +287,22 @@ class _BarcodeDisplayScreenState extends State<BarcodeDisplayScreen> {
               ),
               const SizedBox(height: 12),
               SegmentedButton<RelayBarcodeSymbology>(
+                showSelectedIcon: false,
                 segments: const [
                   ButtonSegment(
                     value: RelayBarcodeSymbology.code128,
-                    icon: Icon(Icons.view_week),
-                    label: Text('Code 128'),
+                    icon: Icon(Icons.view_week, size: 18),
+                    label: Text('Code 128', maxLines: 1, softWrap: false),
+                  ),
+                  ButtonSegment(
+                    value: RelayBarcodeSymbology.code39,
+                    icon: Icon(Icons.barcode_reader, size: 18),
+                    label: Text('Code 39', maxLines: 1, softWrap: false),
                   ),
                   ButtonSegment(
                     value: RelayBarcodeSymbology.qrCode,
-                    icon: Icon(Icons.qr_code_2),
-                    label: Text('QR Code'),
+                    icon: Icon(Icons.qr_code_2, size: 18),
+                    label: Text('QR Code', maxLines: 1, softWrap: false),
                   ),
                 ],
                 selected: {_symbology},
@@ -454,10 +461,15 @@ class _WhiteBarcodeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isQr = symbology == RelayBarcodeSymbology.qrCode;
+    final barcodeType = switch (symbology) {
+      RelayBarcodeSymbology.code128 => Barcode.code128(),
+      RelayBarcodeSymbology.code39 => Barcode.code39(),
+      RelayBarcodeSymbology.qrCode => Barcode.qrCode(),
+    };
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 28),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       decoration: BoxDecoration(
         color: const Color(0xFFFFFFFF),
         borderRadius: BorderRadius.circular(18),
@@ -501,7 +513,7 @@ class _WhiteBarcodeCard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             alignment: Alignment.center,
             child: BarcodeWidget(
-              barcode: isQr ? Barcode.qrCode() : Barcode.code128(),
+              barcode: barcodeType,
               data: item.articleNumber,
               color: const Color(0xFF000000),
               backgroundColor: const Color(0xFFFFFFFF),
