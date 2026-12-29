@@ -5,7 +5,9 @@ import '../models/rates_config.dart';
 import '../models/td_commission_bill.dart';
 import '../services/td_bill_pdf_service.dart';
 import '../services/td_commission_service.dart';
+import '../theme/app_theme.dart';
 import '../utils/indian_currency_formatter.dart';
+import '../widgets/motion_ui/motion_ui.dart';
 
 class TdCommissionBillScreen extends StatefulWidget {
   const TdCommissionBillScreen({
@@ -240,10 +242,8 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
         .map((e) => e.accountNo.trim().toUpperCase())
         .toSet();
 
-    final saved = await showModalBottomSheet<TdCommissionEntry>(
+    final saved = await showAppGlassSheet<TdCommissionEntry>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
       builder: (ctx) => _TdEntryFormSheet(
         existing: existing,
         rules: _rules,
@@ -341,6 +341,9 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
     final totalIncentive = _totalIncentive;
     final wordsOnly = '${indianRupeesToWords(totalIncentive)} Only';
 
+    final isDark = theme.brightness == Brightness.dark;
+    final totalFormatted = '₹${TdBillPdfService.formatAmount(totalIncentive)}';
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('TD Commission Bill'),
@@ -398,366 +401,448 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              physics: const BouncingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              ),
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
-              children: [
-                // Office Profile Card
-                Card(
-                  child: Column(
-                    children: [
-                      ListTile(
-                        leading: Icon(Icons.account_balance, color: cs.primary),
-                        title: Text(
-                          _officeProfile.isComplete
-                              ? _officeProfile.bannerLine
-                              : 'Set Office Profile (BO / SO / HO)',
-                          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                        subtitle: Text(
-                          _officeProfile.isComplete
-                              ? 'Saved offline for future monthly bills'
-                              : 'Enter once — auto-filled in all bills',
-                        ),
-                        trailing: IconButton(
-                          tooltip: _officeExpanded ? 'Collapse Office Profile' : 'Edit Office Profile',
-                          icon: Icon(_officeExpanded ? Icons.expand_less : Icons.edit_outlined),
-                          onPressed: () => setState(() => _officeExpanded = !_officeExpanded),
-                        ),
-                      ),
-                      if (_officeExpanded)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              TextField(
-                                controller: _boCtrl,
-                                textCapitalization: TextCapitalization.words,
-                                decoration: const InputDecoration(
-                                  labelText: 'BO Name',
-                                  hintText: 'e.g. Your Branch Office',
-                                  border: OutlineInputBorder(),
-                                  isDense: true,
-                                ),
+      body: AppAmbientBackdrop(
+        accentColor: isDark ? AppColors.royalBlueBright : AppColors.royalBlue,
+        child: BackdropGroup(
+          child: Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  physics: const BouncingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
+                  children: [
+                    // Office Profile Card
+                    AppGlassCard(
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        children: [
+                          ListTile(
+                            dense: true,
+                            visualDensity: VisualDensity.compact,
+                            leading: Icon(Icons.account_balance, color: cs.primary),
+                            title: Text(
+                              _officeProfile.isComplete
+                                  ? _officeProfile.bannerLine
+                                  : 'Set Office Profile (BO / SO / HO)',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
                               ),
-                              const SizedBox(height: 10),
-                              Row(
+                            ),
+                            subtitle: Text(
+                              _officeProfile.isComplete
+                                  ? 'Saved offline for future monthly bills'
+                                  : 'Enter once — auto-filled in all bills',
+                            ),
+                            trailing: AppIconButton(
+                              tooltip: _officeExpanded
+                                  ? 'Collapse Office Profile'
+                                  : 'Edit Office Profile',
+                              icon: _officeExpanded
+                                  ? Icons.expand_less_rounded
+                                  : Icons.edit_outlined,
+                              stateKey: _officeExpanded,
+                              size: 36,
+                              iconSize: 18,
+                              onPressed: () => setState(
+                                () => _officeExpanded = !_officeExpanded,
+                              ),
+                            ),
+                          ),
+                          if (_officeExpanded)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _soCtrl,
-                                      textCapitalization: TextCapitalization.words,
-                                      decoration: const InputDecoration(
-                                        labelText: 'SO Name',
-                                        hintText: 'e.g. Your Sub Office',
-                                        border: OutlineInputBorder(),
-                                        isDense: true,
-                                      ),
+                                  TextField(
+                                    controller: _boCtrl,
+                                    textCapitalization:
+                                        TextCapitalization.words,
+                                    decoration: const InputDecoration(
+                                      labelText: 'BO Name',
+                                      hintText: 'e.g. Your Branch Office',
+                                      isDense: true,
                                     ),
                                   ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _hoCtrl,
-                                      textCapitalization: TextCapitalization.words,
-                                      decoration: const InputDecoration(
-                                        labelText: 'HO Name',
-                                        hintText: 'e.g. Your Head Office',
-                                        border: OutlineInputBorder(),
-                                        isDense: true,
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: TextField(
+                                          controller: _soCtrl,
+                                          textCapitalization:
+                                              TextCapitalization.words,
+                                          decoration: const InputDecoration(
+                                            labelText: 'SO Name',
+                                            hintText: 'e.g. Your Sub Office',
+                                            isDense: true,
+                                          ),
+                                        ),
                                       ),
-                                    ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: TextField(
+                                          controller: _hoCtrl,
+                                          textCapitalization:
+                                              TextCapitalization.words,
+                                          decoration: const InputDecoration(
+                                            labelText: 'HO Name',
+                                            hintText: 'e.g. Your Head Office',
+                                            isDense: true,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  AppActionButton(
+                                    label: 'Save Office Details',
+                                    minHeight: 42,
+                                    icon: const Icon(Icons.save_outlined),
+                                    onPressed: _saveOfficeProfile,
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 10),
-                              FilledButton.icon(
-                                onPressed: _saveOfficeProfile,
-                                icon: const Icon(Icons.save),
-                                label: const Text('Save Office Details'),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-                // Month & Bill Date Row (calendar icon moved cleanly INSIDE Bill Date box)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: DropdownButtonFormField<String>(
-                            initialValue: _months.contains(_activeMonth) ? _activeMonth : null,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Bill Month',
-                              border: OutlineInputBorder(),
-                              isDense: true,
                             ),
-                            items: _months
-                                .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                                .toList(),
-                            onChanged: (v) {
-                              if (v != null) _switchMonth(v);
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          flex: 2,
-                          child: InkWell(
-                            onTap: _pickBillDate,
-                            borderRadius: BorderRadius.circular(8),
-                            child: InputDecorator(
-                              decoration: const InputDecoration(
-                                labelText: 'Bill Date',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                                suffixIcon: Icon(Icons.calendar_month, size: 18),
-                              ),
-                              child: Text(
-                                DateFormat('dd-MM-yyyy').format(_billDate),
-                                style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w800),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ),
-                // Compact tenure-wise subtotal strip (1-Yr / 2-Yr / 3-Yr / 5-Yr)
-                if (_entries.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  _TenureSubtotalStrip(
-                    entries: _entries,
-                    incentiveFor: _incentiveFor,
-                  ),
-                ],
-                const SizedBox(height: 10),
-                // Entries List
-                if (_entries.isEmpty)
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
+                    const SizedBox(height: 8),
+                    // Month & Bill Date Row
+                    AppGlassCard(
+                      padding: const EdgeInsets.all(10),
+                      child: Row(
                         children: [
-                          Icon(Icons.receipt_long_outlined, size: 46, color: cs.primary),
-                          const SizedBox(height: 10),
-                          Text(
-                            'No TD Accounts for $_activeMonth yet',
-                            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                          Expanded(
+                            flex: 3,
+                            child: DropdownButtonFormField<String>(
+                              initialValue: _months.contains(_activeMonth)
+                                  ? _activeMonth
+                                  : null,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Bill Month',
+                                isDense: true,
+                              ),
+                              items: _months
+                                  .map(
+                                    (m) => DropdownMenuItem(
+                                      value: m,
+                                      child: Text(m),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (v) {
+                                if (v != null) _switchMonth(v);
+                              },
+                            ),
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Tap "Add TD Account" below to record accounts opened at your BO. They auto-save locally.',
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodySmall,
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 2,
+                            child: InkWell(
+                              onTap: _pickBillDate,
+                              borderRadius: BorderRadius.circular(14),
+                              child: InputDecorator(
+                                decoration: const InputDecoration(
+                                  labelText: 'Bill Date',
+                                  isDense: true,
+                                  suffixIcon: Icon(Icons.calendar_month, size: 18),
+                                ),
+                                child: Text(
+                                  DateFormat('dd-MM-yyyy').format(_billDate),
+                                  style: AppTypography.tabular(
+                                    theme.textTheme.bodySmall?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  )
-                else
-                  ...List.generate(_entries.length, (i) {
-                    final e = _entries[i];
-                    final inc = _incentiveFor(e);
-                    final ratePct = _rules.rateForYears(e.term.years);
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              CircleAvatar(
-                                radius: 14,
-                                backgroundColor: cs.primaryContainer,
-                                child: Text(
-                                  '${i + 1}',
-                                  style: TextStyle(
-                                    color: cs.onPrimaryContainer,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 12,
+                    if (_entries.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      _TenureSubtotalStrip(
+                        entries: _entries,
+                        incentiveFor: _incentiveFor,
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    if (_entries.isEmpty)
+                      AppGlassCard(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          children: [
+                            Icon(
+                              Icons.receipt_long_outlined,
+                              size: 46,
+                              color: cs.primary,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'No TD Accounts for $_activeMonth yet',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Tap "Add TD Account" below to record accounts opened at your BO. They auto-save locally.',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      ...List.generate(_entries.length, (i) {
+                        final e = _entries[i];
+                        final inc = _incentiveFor(e);
+                        final ratePct = _rules.rateForYears(e.term.years);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: AppSpotlightTile(
+                            padding: const EdgeInsets.all(12),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                CircleAvatar(
+                                  radius: 14,
+                                  backgroundColor: cs.primaryContainer,
+                                  child: Text(
+                                    '${i + 1}',
+                                    style: AppTypography.tabular(
+                                      TextStyle(
+                                        color: cs.onPrimaryContainer,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12,
+                                      ),
+                                    ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      e.depositorName,
-                                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'A/c: ${e.accountNo}',
-                                      style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700),
-                                    ),
-                                    Text(
-                                      'PR: ${e.prNo} • ${e.formattedDate}',
-                                      style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Wrap(
-                                      spacing: 8,
-                                      children: [
-                                        Text(
-                                          'Dep: ₹${TdBillPdfService.formatAmount(e.depositAmount)}',
-                                          style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        e.depositorName,
+                                        style: theme.textTheme.titleSmall?.copyWith(
+                                          fontWeight: FontWeight.w800,
                                         ),
-                                        Text(
-                                          '${e.term.label} (${ratePct.toStringAsFixed(1)}%)',
-                                          style: theme.textTheme.bodySmall?.copyWith(
-                                            color: cs.primary,
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'A/c: ${e.accountNo}',
+                                        style: AppTypography.tabular(
+                                          theme.textTheme.bodySmall?.copyWith(
                                             fontWeight: FontWeight.w700,
                                           ),
+                                        ),
+                                      ),
+                                      Text(
+                                        'PR: ${e.prNo} • ${e.formattedDate}',
+                                        style: AppTypography.tabular(
+                                          theme.textTheme.bodySmall?.copyWith(
+                                            color: cs.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Wrap(
+                                        spacing: 8,
+                                        children: [
+                                          Text(
+                                            'Dep: ₹${TdBillPdfService.formatAmount(e.depositAmount)}',
+                                            style: AppTypography.tabular(
+                                              theme.textTheme.bodySmall?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                          Text(
+                                            '${e.term.label} (${ratePct.toStringAsFixed(1)}%)',
+                                            style: AppTypography.tabular(
+                                              theme.textTheme.bodySmall?.copyWith(
+                                                color: cs.primary,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      '₹${TdBillPdfService.formatAmount(inc)}',
+                                      style: AppTypography.tabular(
+                                        theme.textTheme.titleMedium?.copyWith(
+                                          fontWeight: FontWeight.w900,
+                                          color: isDark
+                                              ? AppColors.goldDark
+                                              : cs.primary,
+                                        ),
+                                      ),
+                                    ),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          visualDensity: VisualDensity.compact,
+                                          tooltip: 'Edit Entry',
+                                          icon: const Icon(
+                                            Icons.edit_outlined,
+                                            size: 20,
+                                          ),
+                                          onPressed: () =>
+                                              _openEntryDialog(existing: e),
+                                        ),
+                                        IconButton(
+                                          visualDensity: VisualDensity.compact,
+                                          tooltip: 'Delete Entry',
+                                          icon: Icon(
+                                            Icons.delete_outline,
+                                            size: 20,
+                                            color: cs.error,
+                                          ),
+                                          onPressed: () => _deleteEntry(e, i),
                                         ),
                                       ],
                                     ),
                                   ],
                                 ),
-                              ),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text(
-                                    '₹${TdBillPdfService.formatAmount(inc)}',
-                                    style: theme.textTheme.titleMedium?.copyWith(
-                                      fontWeight: FontWeight.w900,
-                                      color: cs.primary,
-                                    ),
-                                  ),
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      IconButton(
-                                        visualDensity: VisualDensity.compact,
-                                        tooltip: 'Edit Entry',
-                                        icon: const Icon(Icons.edit_outlined, size: 20),
-                                        onPressed: () => _openEntryDialog(existing: e),
-                                      ),
-                                      IconButton(
-                                        visualDensity: VisualDensity.compact,
-                                        tooltip: 'Delete Entry',
-                                        icon: Icon(Icons.delete_outline, size: 20, color: cs.error),
-                                        onPressed: () => _deleteEntry(e, i),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
+                        );
+                      }),
+                  ],
+                ),
+              ),
+              // Frosted sticky commission footer with rolling MotionNumberFlow total
+              BorderBeam(
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                beamColor: AppColors.beamAccent(context),
+                triggerKey: totalFormatted,
+                loop: false,
+                child: LiquidGlassSurface(
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                  blurSigma: 20,
+                  grouped: true,
+                  chromaticEdge: false,
+                  interactiveGlare: false,
+                  tintColor: isDark ? AppColors.darkSurface : Colors.white,
+                  tintOpacity: isDark ? 0.86 : 0.94,
+                  borderColor: AppColors.border(context, strong: true),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                  child: SafeArea(
+                    top: false,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Total (${_entries.length} A/cs • Dep ₹${TdBillPdfService.formatAmount(_totalDeposit)})',
+                                style: AppTypography.tabular(
+                                  theme.textTheme.labelMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            AppCurrencyFlow(
+                              value: totalIncentive,
+                              formattedText: totalFormatted,
+                              alignment: Alignment.centerRight,
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                fontWeight: FontWeight.w900,
+                                color: isDark ? AppColors.goldDark : cs.primary,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    );
-                  }),
-              ],
-            ),
-          ),
-          // Solid opaque sticky footer — zero yellow glow/peek, equal-height single-line buttons
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-            decoration: BoxDecoration(
-              color: cs.surface,
-              border: Border(top: BorderSide(color: cs.outlineVariant, width: 1)),
-            ),
-            child: SafeArea(
-              top: false,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Total (${_entries.length} A/cs • Dep ₹${TdBillPdfService.formatAmount(_totalDeposit)})',
-                          style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Rupees (in words): $wordsOnly',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: cs.onSurfaceVariant,
+                          ),
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '₹${TdBillPdfService.formatAmount(totalIncentive)}',
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w900,
-                          color: cs.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Rupees (in words): $wordsOnly',
-                    style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: SizedBox(
-                          height: 44,
-                          child: FilledButton.icon(
-                            onPressed: () => _openEntryDialog(),
-                            icon: const Icon(Icons.add, size: 18),
-                            label: const FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text('Add TD Account', maxLines: 1),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: AppActionButton(
+                                label: 'Add TD Account',
+                                minHeight: 46,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 10,
+                                ),
+                                icon: const Icon(Icons.add, size: 18),
+                                onPressed: () => _openEntryDialog(),
+                              ),
                             ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: SizedBox(
-                          height: 44,
-                          child: FilledButton.tonalIcon(
-                            onPressed: _isExporting ? null : _handlePreviewPdf,
-                            icon: const Icon(Icons.picture_as_pdf, size: 18),
-                            label: const FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text('Preview PDF', maxLines: 1),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: AppActionButton(
+                                label: 'Preview PDF',
+                                minHeight: 46,
+                                isPrimary: false,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 10,
+                                ),
+                                icon: MorphIcon(
+                                  icon: _isExporting
+                                      ? Icons.hourglass_top_rounded
+                                      : Icons.picture_as_pdf_outlined,
+                                  stateKey: _isExporting,
+                                  size: 18,
+                                ),
+                                onPressed:
+                                    _isExporting ? null : _handlePreviewPdf,
+                              ),
                             ),
-                          ),
+                            const SizedBox(width: 8),
+                            AppIconButton(
+                              tooltip: 'Share PDF',
+                              icon: Icons.share_outlined,
+                              size: 46,
+                              iconSize: 19,
+                              onPressed: _isExporting ? null : _handleSharePdf,
+                            ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      SizedBox(
-                        width: 44,
-                        height: 44,
-                        child: IconButton.outlined(
-                          tooltip: 'Share PDF',
-                          onPressed: _isExporting ? null : _handleSharePdf,
-                          icon: const Icon(Icons.share, size: 18),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -916,24 +1001,21 @@ class _TdEntryFormSheetState extends State<_TdEntryFormSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final dupWarn = _duplicateWarning;
     final ratePct = widget.rules.rateForYears(_term.years);
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + bottomInset),
-      child: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                widget.existing == null ? 'Add TD Account Entry' : 'Edit TD Account Entry',
-                style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 14),
+    return SingleChildScrollView(
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              widget.existing == null ? 'Add TD Account Entry' : 'Edit TD Account Entry',
+              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
@@ -1094,7 +1176,6 @@ class _TdEntryFormSheetState extends State<_TdEntryFormSheet> {
               ),
             ],
           ),
-        ),
       ),
     );
   }

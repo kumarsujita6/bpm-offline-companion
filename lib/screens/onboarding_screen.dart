@@ -4,6 +4,8 @@ import '../constants/app_info.dart';
 import '../models/td_commission_bill.dart';
 import '../services/app_preferences.dart';
 import '../services/td_commission_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/motion_ui/motion_ui.dart';
 
 /// First-run setup wizard for brand-new colleague installs (never pre-fills personal
 /// office names like Ghodapalan BO; existing v1.4.1 users skip this automatically).
@@ -75,181 +77,216 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final cs = theme.colorScheme;
 
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
-          children: [
-            Row(
+      body: AppAmbientBackdrop(
+        child: BackdropGroup(
+          child: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
               children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: cs.primary,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Icon(Icons.markunread_mailbox_rounded, color: Colors.white, size: 28),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                MotionEnter(
+                  offsetY: 10,
+                  child: Row(
                     children: [
-                      Text(
-                        'Welcome to ${AppInfo.appName}',
-                        style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
+                      Container(
+                        width: 50,
+                        height: 50,
+                        decoration: BoxDecoration(
+                          color: cs.primary,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: const Icon(
+                          Icons.markunread_mailbox_rounded,
+                          color: Colors.white,
+                          size: 28,
+                        ),
                       ),
-                      Text(
-                        '100% offline setup — takes under 1 minute',
-                        style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Welcome to ${AppInfo.appName}',
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: -0.35,
+                              ),
+                            ),
+                            Text(
+                              '100% offline setup — takes under 1 minute',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                MotionEnter(
+                  delay: const Duration(milliseconds: 35),
+                  offsetY: 12,
+                  child: AppGlassCard(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Office Profile (Optional)',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Used to auto-fill TD Commission Bills and Customer Pitch Slip footers.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        TextField(
+                          controller: _nameCtrl,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: const InputDecoration(
+                            labelText: 'BPM Name',
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _boCtrl,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: const InputDecoration(
+                            labelText: 'BO Name (Branch Office)',
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _soCtrl,
+                                textCapitalization: TextCapitalization.words,
+                                decoration: const InputDecoration(
+                                  labelText: 'SO Name',
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextField(
+                                controller: _hoCtrl,
+                                textCapitalization: TextCapitalization.words,
+                                decoration: const InputDecoration(
+                                  labelText: 'HO Name',
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          'Preferred Language',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        AppSlidingPill(
+                          labels: const ['English', 'ଓଡ଼ିଆ (Odia)'],
+                          selectedIndex: _isOdia ? 1 : 0,
+                          onChanged: (idx) => setState(() => _isOdia = idx == 1),
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          'Default Barcode Scanner Camera',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        AppSlidingPill(
+                          labels: const ['Rear', 'Front'],
+                          selectedIndex: _defaultCamera == 'front' ? 1 : 0,
+                          onChanged: (idx) => setState(
+                            () => _defaultCamera = idx == 1 ? 'front' : 'rear',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                MotionEnter(
+                  delay: const Duration(milliseconds: 70),
+                  offsetY: 12,
+                  child: AppGlassCard(
+                    padding: const EdgeInsets.all(14),
+                    tintColor: cs.secondaryContainer,
+                    tintOpacity: theme.brightness == Brightness.dark ? 0.55 : 0.72,
+                    borderColor: AppColors.amberAccent.withValues(alpha: 0.35),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.info_outline,
+                              size: 18,
+                              color: cs.onSecondaryContainer,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Important Disclaimer',
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: cs.onSecondaryContainer,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _isOdia ? AppInfo.disclaimerOr : AppInfo.disclaimerEn,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSecondaryContainer,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                MotionEnter(
+                  delay: const Duration(milliseconds: 100),
+                  offsetY: 10,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      AppActionButton(
+                        label: 'Save & Get Started',
+                        icon: const Icon(Icons.check_circle_outline),
+                        onPressed:
+                            _saving ? null : () => _finish(saveProfile: true),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed:
+                            _saving ? null : () => _finish(saveProfile: false),
+                        child: const Text('Skip for now'),
                       ),
                     ],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 18),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Office Profile (Optional)',
-                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Used to auto-fill TD Commission Bills and Customer Pitch Slip footers.',
-                      style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _nameCtrl,
-                      textCapitalization: TextCapitalization.words,
-                      decoration: const InputDecoration(
-                        labelText: 'BPM Name',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: _boCtrl,
-                      textCapitalization: TextCapitalization.words,
-                      decoration: const InputDecoration(
-                        labelText: 'BO Name (Branch Office)',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _soCtrl,
-                            textCapitalization: TextCapitalization.words,
-                            decoration: const InputDecoration(
-                              labelText: 'SO Name',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: _hoCtrl,
-                            textCapitalization: TextCapitalization.words,
-                            decoration: const InputDecoration(
-                              labelText: 'HO Name',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Preferred Language',
-                      style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 6),
-                    SegmentedButton<bool>(
-                      segments: const [
-                        ButtonSegment(value: false, label: Text('English')),
-                        ButtonSegment(value: true, label: Text('ଓଡ଼ିଆ (Odia)')),
-                      ],
-                      selected: {_isOdia},
-                      onSelectionChanged: (v) => setState(() => _isOdia = v.first),
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Default Barcode Scanner Camera',
-                      style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 6),
-                    SegmentedButton<String>(
-                      segments: const [
-                        ButtonSegment(value: 'rear', icon: Icon(Icons.camera_rear, size: 16), label: Text('Rear')),
-                        ButtonSegment(value: 'front', icon: Icon(Icons.camera_front, size: 16), label: Text('Front')),
-                      ],
-                      selected: {_defaultCamera},
-                      onSelectionChanged: (v) => setState(() => _defaultCamera = v.first),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: cs.secondaryContainer.withValues(alpha: 0.55),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: cs.outlineVariant),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.info_outline, size: 18, color: cs.onSecondaryContainer),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Important Disclaimer',
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: cs.onSecondaryContainer,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    _isOdia ? AppInfo.disclaimerOr : AppInfo.disclaimerEn,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: cs.onSecondaryContainer,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 18),
-            FilledButton.icon(
-              onPressed: _saving ? null : () => _finish(saveProfile: true),
-              icon: const Icon(Icons.check_circle_outline),
-              label: const Text('Save & Get Started'),
-            ),
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: _saving ? null : () => _finish(saveProfile: false),
-              child: const Text('Skip for now'),
-            ),
-          ],
+          ),
         ),
       ),
     );

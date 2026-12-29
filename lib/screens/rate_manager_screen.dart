@@ -11,7 +11,9 @@ import '../services/device_bridge.dart';
 import '../services/local_data_repository.dart';
 import '../services/rate_sync_service.dart';
 import '../services/td_commission_service.dart';
+import '../theme/app_theme.dart';
 import '../widgets/app_update_dialog.dart';
+import '../widgets/motion_ui/motion_ui.dart';
 import '../widgets/rates_diff_sheet.dart';
 
 class RateManagerScreen extends StatefulWidget {
@@ -42,9 +44,8 @@ class RateManagerScreen extends StatefulWidget {
   State<RateManagerScreen> createState() => _RateManagerScreenState();
 }
 
-class _RateManagerScreenState extends State<RateManagerScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
+class _RateManagerScreenState extends State<RateManagerScreen> {
+  int _selectedTabIndex = 0;
   late RatesConfig _rates = widget.initialRates;
   late final TextEditingController _githubUrlController;
   late final TextEditingController _quarterController;
@@ -108,7 +109,6 @@ class _RateManagerScreenState extends State<RateManagerScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
     _githubUrlController = TextEditingController(
       text: widget.rateSyncService.getGithubUrl(),
     );
@@ -170,7 +170,6 @@ class _RateManagerScreenState extends State<RateManagerScreen>
 
   @override
   void dispose() {
-    _tabController.dispose();
     for (final c in [
       _githubUrlController,
       _quarterController,
@@ -623,7 +622,6 @@ class _RateManagerScreenState extends State<RateManagerScreen>
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return PopScope(
       canPop: !_hasUnsavedRateEdits,
       onPopInvokedWithResult: (didPop, _) async {
@@ -637,24 +635,31 @@ class _RateManagerScreenState extends State<RateManagerScreen>
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Rate Manager & Settings'),
-          bottom: TabBar(
-            controller: _tabController,
-            indicatorColor: cs.primary,
-            labelColor: cs.primary,
-            unselectedLabelColor: cs.onSurfaceVariant,
-            labelStyle: const TextStyle(fontWeight: FontWeight.w800),
-            tabs: const [
-              Tab(text: 'Rates'),
-              Tab(text: 'Settings & About'),
-            ],
-          ),
         ),
-        body: TabBarView(
-          controller: _tabController,
-          children: [
-            _buildRatesTab(context),
-            _buildSettingsTab(context),
-          ],
+        body: AppAmbientBackdrop(
+          child: BackdropGroup(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: AppSlidingPill(
+                    labels: const ['Rates', 'Settings & About'],
+                    selectedIndex: _selectedTabIndex,
+                    onChanged: (idx) => setState(() => _selectedTabIndex = idx),
+                  ),
+                ),
+                Expanded(
+                  child: IndexedStack(
+                    index: _selectedTabIndex,
+                    children: [
+                      _buildRatesTab(context),
+                      _buildSettingsTab(context),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -701,63 +706,67 @@ class _RateManagerScreenState extends State<RateManagerScreen>
           ),
           const SizedBox(height: 12),
         ],
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.cloud_sync_outlined, color: cs.primary),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Quarterly Rate Sync',
-                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-                      ),
+        AppGlassCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.cloud_sync_outlined, color: cs.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Quarterly Rate Sync',
+                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  lastSynced == null
-                      ? 'Not yet synced online (using ${isModified ? 'manual offline edits' : 'bundled offline rates'})'
-                      : 'Last checked: ${DateFormat('dd MMM yyyy, HH:mm').format(lastSynced)}',
-                  style: theme.textTheme.bodySmall,
-                ),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: _isSyncing ? null : _syncFromGithub,
-                  icon: _isSyncing
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.sync),
-                  label: Text(_isSyncing ? 'Checking...' : 'Check for Latest Rates'),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _exportRatesJson,
-                        icon: const Icon(Icons.upload_file_outlined, size: 18),
-                        label: const Text('Export JSON'),
-                      ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                lastSynced == null
+                    ? 'Not yet synced online (using ${isModified ? 'manual offline edits' : 'bundled offline rates'})'
+                    : 'Last checked: ${DateFormat('dd MMM yyyy, HH:mm').format(lastSynced)}',
+                style: AppTypography.tabular(theme.textTheme.bodySmall),
+              ),
+              const SizedBox(height: 12),
+              AppActionButton(
+                label: _isSyncing ? 'Checking...' : 'Check for Latest Rates',
+                icon: _isSyncing
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.sync),
+                onPressed: _isSyncing ? null : _syncFromGithub,
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: AppActionButton(
+                      label: 'Export JSON',
+                      isPrimary: false,
+                      icon: const Icon(Icons.upload_file_outlined, size: 18),
+                      onPressed: _exportRatesJson,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _importRatesJson,
-                        icon: const Icon(Icons.download_outlined, size: 18),
-                        label: const Text('Import JSON'),
-                      ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: AppActionButton(
+                      label: 'Import JSON',
+                      isPrimary: false,
+                      icon: const Icon(Icons.download_outlined, size: 18),
+                      onPressed: _importRatesJson,
                     ),
-                  ],
-                ),
+                  ),
+                ],
+              ),
                 const SizedBox(height: 6),
                 ExpansionTile(
                   tilePadding: EdgeInsets.zero,
@@ -832,21 +841,23 @@ class _RateManagerScreenState extends State<RateManagerScreen>
                 ),
               ],
             ),
-          ),
         ),
         const SizedBox(height: 14),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      _editUnlocked ? Icons.lock_open_rounded : Icons.lock_outline_rounded,
-                      color: cs.primary,
-                    ),
+        AppGlassCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  MorphIcon(
+                    icon: _editUnlocked
+                        ? Icons.lock_open_rounded
+                        : Icons.lock_outline_rounded,
+                    stateKey: _editUnlocked,
+                    size: 22,
+                    color: cs.primary,
+                  ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Column(
@@ -1013,7 +1024,6 @@ class _RateManagerScreenState extends State<RateManagerScreen>
                 ),
               ],
             ),
-          ),
         ),
       ],
     );
@@ -1030,80 +1040,77 @@ class _RateManagerScreenState extends State<RateManagerScreen>
       padding: const EdgeInsets.all(16),
       children: [
         // Appearance, Language, Default Camera
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'App Preferences',
-                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Theme',
-                  style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 6),
-                SegmentedButton<ThemeMode>(
-                  segments: const [
-                    ButtonSegment(value: ThemeMode.system, label: Text('System')),
-                    ButtonSegment(value: ThemeMode.light, label: Text('Light')),
-                    ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
-                  ],
-                  selected: {_selectedThemeMode},
-                  onSelectionChanged: (v) async {
-                    final mode = v.first;
-                    setState(() => _selectedThemeMode = mode);
-                    await _appPrefs.setThemeMode(mode);
-                    widget.onThemeModeChanged?.call(mode);
-                  },
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  'Default Language (Customer Slips)',
-                  style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 6),
-                SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(value: false, label: Text('English')),
-                    ButtonSegment(value: true, label: Text('ଓଡ଼ିଆ')),
-                  ],
-                  selected: {_defaultIsOdia},
-                  onSelectionChanged: (v) async {
-                    setState(() => _defaultIsOdia = v.first);
-                    await _appPrefs.setDefaultIsOdia(v.first);
-                  },
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  'Default Barcode Scanner Camera',
-                  style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 6),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'rear', label: Text('Rear')),
-                    ButtonSegment(value: 'front', label: Text('Front')),
-                  ],
-                  selected: {_defaultCamera},
-                  onSelectionChanged: (v) async {
-                    setState(() => _defaultCamera = v.first);
-                    await _appPrefs.setDefaultCamera(v.first);
-                  },
-                ),
-              ],
-            ),
+        AppGlassCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'App Preferences',
+                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Theme',
+                style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              AppSlidingPill(
+                labels: const ['System', 'Light', 'Dark'],
+                selectedIndex: switch (_selectedThemeMode) {
+                  ThemeMode.system => 0,
+                  ThemeMode.light => 1,
+                  ThemeMode.dark => 2,
+                },
+                onChanged: (idx) async {
+                  final mode = const [
+                    ThemeMode.system,
+                    ThemeMode.light,
+                    ThemeMode.dark,
+                  ][idx];
+                  setState(() => _selectedThemeMode = mode);
+                  await _appPrefs.setThemeMode(mode);
+                  widget.onThemeModeChanged?.call(mode);
+                },
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Default Language (Customer Slips)',
+                style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              AppSlidingPill(
+                labels: const ['English', 'ଓଡ଼ିଆ'],
+                selectedIndex: _defaultIsOdia ? 1 : 0,
+                onChanged: (idx) async {
+                  final next = idx == 1;
+                  setState(() => _defaultIsOdia = next);
+                  await _appPrefs.setDefaultIsOdia(next);
+                },
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Default Barcode Scanner Camera',
+                style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              AppSlidingPill(
+                labels: const ['Rear', 'Front'],
+                selectedIndex: _defaultCamera == 'front' ? 1 : 0,
+                onChanged: (idx) async {
+                  final next = idx == 1 ? 'front' : 'rear';
+                  setState(() => _defaultCamera = next);
+                  await _appPrefs.setDefaultCamera(next);
+                },
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 14),
         // Office Profile Editor
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
+        AppGlassCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
@@ -1159,84 +1166,88 @@ class _RateManagerScreenState extends State<RateManagerScreen>
                   ],
                 ),
                 const SizedBox(height: 12),
-                FilledButton.icon(
+                AppActionButton(
+                  label: 'Save Office Profile',
+                  icon: const Icon(Icons.save_outlined),
                   onPressed: _saveOfficePreferences,
-                  icon: const Icon(Icons.save),
-                  label: const Text('Save Office Profile'),
                 ),
               ],
             ),
-          ),
         ),
         const SizedBox(height: 14),
         // Offline Rates & Local Backup
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Offline Backup & Peer Sharing',
-                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Share rates.json with colleagues offline or back up your TD bill drafts, saved quotes, and scan history before switching phones.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
-                const SizedBox(height: 12),
+        AppGlassCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Offline Backup & Peer Sharing',
+                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Share rates.json with colleagues offline or back up your TD bill drafts, saved quotes, and scan history before switching phones.',
+                style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: AppActionButton(
+                      label: 'Export rates.json',
+                      isPrimary: false,
+                      minHeight: 44,
+                      icon: const Icon(Icons.upload_file_outlined, size: 18),
+                      onPressed: _exportRatesJson,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: AppActionButton(
+                      label: 'Import rates.json',
+                      isPrimary: false,
+                      minHeight: 44,
+                      icon: const Icon(Icons.download_outlined, size: 18),
+                      onPressed: _importRatesJson,
+                    ),
+                  ),
+                ],
+              ),
+              if (widget.repository != null) ...[
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _exportRatesJson,
-                        icon: const Icon(Icons.upload_file_outlined, size: 18),
-                        label: const Text('Export rates.json'),
+                      child: AppActionButton(
+                        label: 'Backup Data',
+                        isPrimary: false,
+                        minHeight: 44,
+                        icon: const Icon(Icons.backup_outlined, size: 18),
+                        onPressed: _exportBackup,
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _importRatesJson,
-                        icon: const Icon(Icons.download_outlined, size: 18),
-                        label: const Text('Import rates.json'),
+                      child: AppActionButton(
+                        label: 'Restore Data',
+                        isPrimary: false,
+                        minHeight: 44,
+                        icon: const Icon(Icons.restore_page_outlined, size: 18),
+                        onPressed: _restoreBackup,
                       ),
                     ),
                   ],
                 ),
-                if (widget.repository != null) ...[
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.tonalIcon(
-                          onPressed: _exportBackup,
-                          icon: const Icon(Icons.backup_outlined, size: 18),
-                          label: const Text('Backup Data'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: FilledButton.tonalIcon(
-                          onPressed: _restoreBackup,
-                          icon: const Icon(Icons.restore_page_outlined, size: 18),
-                          label: const Text('Restore Data'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
               ],
-            ),
+            ],
           ),
         ),
         const SizedBox(height: 14),
         // About & App Updates
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
+        AppGlassCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
@@ -1334,7 +1345,6 @@ class _RateManagerScreenState extends State<RateManagerScreen>
                 ),
               ],
             ),
-          ),
         ),
       ],
     );

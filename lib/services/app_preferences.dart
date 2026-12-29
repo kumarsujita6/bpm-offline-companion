@@ -41,11 +41,11 @@ class AppPreferences {
   Future<void> setBpmName(String name) => prefs.setString(_bpmNameKey, name.trim());
 
   ThemeMode get themeMode {
-    final raw = (prefs.getString(_themeModeKey) ?? 'system').trim().toLowerCase();
+    final raw = (prefs.getString(_themeModeKey) ?? 'dark').trim().toLowerCase();
     return switch (raw) {
       'light' => ThemeMode.light,
-      'dark' => ThemeMode.dark,
-      _ => ThemeMode.system,
+      'system' => ThemeMode.system,
+      _ => ThemeMode.dark,
     };
   }
 

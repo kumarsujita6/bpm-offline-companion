@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageRoute;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,7 +11,9 @@ import 'package:share_plus/share_plus.dart';
 import '../models/barcode_relay_item.dart';
 import '../services/barcode_relay_service.dart';
 import '../services/device_bridge.dart';
+import '../theme/app_theme.dart';
 import '../utils/consignment_validator.dart';
+import '../widgets/motion_ui/motion_ui.dart';
 import 'barcode_display_screen.dart';
 
 /// Auto-uppercases article input while stripping whitespace and edge Code 39 asterisks.
@@ -452,7 +453,7 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
 
     if (!mounted) return;
     await Navigator.of(context).push(
-      CupertinoPageRoute<void>(
+      AppPageRoute<void>(
         builder: (_) => BarcodeDisplayScreen(
           relayService: widget.relayService,
           initialItems: _items,
@@ -468,6 +469,119 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
     });
 
     await _startScannerIfAllowed();
+  }
+
+  Future<void> _openReorderSheet() async {
+    if (_items.length < 2) return;
+    await showAppGlassSheet<void>(
+      context: context,
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        final cs = theme.colorScheme;
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.65,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Reorder Relay Queue',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Drag handles to set the order for Office Scan Relay.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: SortableList<BarcodeRelayItem>(
+                      items: _items,
+                      shrinkWrap: true,
+                      accentBorderColor: AppColors.beamAccent(ctx),
+                      itemKey: (item) => ValueKey('sort-${item.articleNumber}'),
+                      onReorder: (oldIndex, newIndex) async {
+                        final updated = await widget.relayService.reorderBatch(
+                          oldIndex,
+                          newIndex,
+                        );
+                        if (!mounted) return;
+                        setState(() => _items = updated);
+                        setSheetState(() {});
+                      },
+                      itemBuilder: (_, item, index) => Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: theme.brightness == Brightness.dark
+                                ? Colors.white.withValues(alpha: 0.06)
+                                : Colors.black.withValues(alpha: 0.04),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppColors.border(ctx)),
+                          ),
+                          child: Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 13,
+                                backgroundColor: cs.primaryContainer,
+                                child: Text(
+                                  '${index + 1}',
+                                  style: AppTypography.tabular(
+                                    TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: cs.onPrimaryContainer,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  item.articleNumber,
+                                  style: AppTypography.tabular(
+                                    theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.5,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              ReorderableDragStartListener(
+                                index: index,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(4),
+                                  child: Icon(
+                                    Icons.drag_handle_rounded,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   String get _sessionCounterLabel {
@@ -536,29 +650,92 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
       ),
       body: Column(
         children: [
-          // Visible session counter chip (dark/light high-contrast!)
+          // Visible session counter chip with rolling MotionNumberFlow badge
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                decoration: BoxDecoration(
-                  color: _duplicatesBlocked > 0
-                      ? cs.secondaryContainer
-                      : cs.primaryContainer.withValues(alpha: 0.65),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Text(
-                  countLabel,
-                  style: theme.textTheme.labelMedium?.copyWith(
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
                     color: _duplicatesBlocked > 0
-                        ? cs.onSecondaryContainer
-                        : cs.onPrimaryContainer,
-                    fontWeight: FontWeight.w800,
+                        ? cs.secondaryContainer
+                        : cs.primaryContainer.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.primary,
+                          borderRadius: BorderRadius.circular(AppRadii.pill),
+                        ),
+                        child: MotionNumberFlow(
+                          value: _items.length,
+                          formattedText: '${_items.length}',
+                          enableFadeMask: false,
+                          duration: const Duration(milliseconds: 280),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        countLabel,
+                        style: AppTypography.tabular(
+                          theme.textTheme.labelMedium?.copyWith(
+                            color: _duplicatesBlocked > 0
+                                ? cs.onSecondaryContainer
+                                : cs.onPrimaryContainer,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
+                const Spacer(),
+                if (_items.length >= 2)
+                  SpringPress(
+                    onTap: _openReorderSheet,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerHigh,
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                        border: Border.all(color: AppColors.border(context)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.swap_vert_rounded,
+                            size: 16,
+                            color: cs.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Reorder',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
           if (widget.enableScanner && _scannerController != null)
@@ -570,6 +747,50 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
               ),
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
               children: [
+                if (_scanFlashCode != null && _items.isNotEmpty) ...[
+                  BorderBeam(
+                    borderRadius: AppRadii.cardBorder,
+                    beamColor: const Color(0xFF22C55E),
+                    triggerKey: '${_items.length}_$_scanFlashCode',
+                    loop: false,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF22C55E).withValues(alpha: 0.12),
+                        borderRadius: AppRadii.cardBorder,
+                        border: Border.all(
+                          color: const Color(0xFF22C55E).withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            color: Color(0xFF22C55E),
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Last scanned: $_scanFlashCode',
+                              style: AppTypography.tabular(
+                                theme.textTheme.labelLarge?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 _buildManualEntryCard(theme),
                 const SizedBox(height: 12),
                 _buildBatchListCard(theme, cs),
@@ -819,42 +1040,51 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
                     Row(
                       children: [
                         Expanded(
-                          child: _isCameraPaused
-                              ? FilledButton.icon(
-                                  onPressed: _toggleCameraPause,
-                                  icon: const Icon(Icons.play_arrow_rounded),
-                                  label: const Text(
-                                    'Resume Camera',
-                                    style: TextStyle(fontWeight: FontWeight.w700),
-                                  ),
-                                )
-                              : FilledButton.tonalIcon(
-                                  onPressed: _toggleCameraPause,
-                                  icon: const Icon(Icons.pause_rounded),
-                                  label: const Text(
-                                    'Pause Camera',
-                                    style: TextStyle(fontWeight: FontWeight.w700),
-                                  ),
-                                ),
+                          child: AppActionButton(
+                            label: _isCameraPaused
+                                ? 'Resume Camera'
+                                : 'Pause Camera',
+                            minHeight: 42,
+                            isPrimary: _isCameraPaused,
+                            icon: MorphIcon(
+                              icon: _isCameraPaused
+                                  ? Icons.play_arrow_rounded
+                                  : Icons.pause_rounded,
+                              stateKey: _isCameraPaused,
+                              size: 19,
+                              color: _isCameraPaused ? cs.onPrimary : cs.onSurface,
+                            ),
+                            onPressed: _toggleCameraPause,
+                          ),
                         ),
                         const SizedBox(width: 8),
-                        FilledButton.tonalIcon(
-                          onPressed: _isCameraPaused ? null : _switchCamera,
-                          icon: const Icon(Icons.cameraswitch),
-                          label: Text(
-                            isFrontCamera ? 'Front' : 'Rear',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
+                        AppActionButton(
+                          label: isFrontCamera ? 'Front' : 'Rear',
+                          minHeight: 42,
+                          isPrimary: false,
+                          icon: MorphIcon(
+                            icon: isFrontCamera
+                                ? Icons.camera_front_rounded
+                                : Icons.camera_rear_rounded,
+                            stateKey: isFrontCamera,
+                            size: 18,
                           ),
+                          onPressed: _isCameraPaused ? null : _switchCamera,
                         ),
                         if (!isFrontCamera) ...[
                           const SizedBox(width: 8),
-                          IconButton.filledTonal(
+                          AppIconButton(
                             tooltip: torchOn
                                 ? 'Turn Off Flashlight'
                                 : 'Turn On Flashlight',
-                            onPressed:
-                                torchAvailable ? () => controller.toggleTorch() : null,
-                            icon: Icon(torchOn ? Icons.flash_on : Icons.flash_off),
+                            icon: torchOn ? Icons.flash_on : Icons.flash_off,
+                            stateKey: torchOn,
+                            size: 42,
+                            iconSize: 19,
+                            color: torchOn ? AppColors.amberAccent : cs.onSurface,
+                            onPressed: torchAvailable
+                                ? () => controller.toggleTorch()
+                                : null,
                           ),
                         ],
                       ],
@@ -939,16 +1169,15 @@ class _BarcodeRelayScreenState extends State<BarcodeRelayScreen>
                     ),
                   ),
                   const SizedBox(width: 10),
-                  FilledButton.icon(
-                    onPressed: _handleManualAdd,
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 14,
-                      ),
+                  AppActionButton(
+                    label: 'Add',
+                    minHeight: 48,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
                     ),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add'),
+                    icon: const Icon(Icons.add, size: 18),
+                    onPressed: _handleManualAdd,
                   ),
                 ],
               ),

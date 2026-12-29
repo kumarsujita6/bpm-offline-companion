@@ -181,6 +181,17 @@ class BarcodeRelayService {
     return const [];
   }
 
+  /// Reorders the queued batch using the already-adjusted index from [SortableList].
+  Future<List<BarcodeRelayItem>> reorderBatch(int oldIndex, int newIndex) async {
+    final current = loadBatch().toList();
+    if (oldIndex < 0 || oldIndex >= current.length) return current;
+    final clampedNew = newIndex.clamp(0, current.length - 1);
+    final moved = current.removeAt(oldIndex);
+    current.insert(clampedNew, moved);
+    await _saveBatch(current);
+    return List<BarcodeRelayItem>.unmodifiable(current);
+  }
+
   /// Archives the current batch into structured session history if [repository] is attached.
   Future<BarcodeRelaySession?> archiveCurrentBatch({
     String? title,

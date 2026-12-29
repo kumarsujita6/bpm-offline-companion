@@ -1,9 +1,10 @@
-import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageRoute;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/calculation_result.dart';
 import '../screens/slip_preview_screen.dart';
 import '../services/slip_generator.dart';
+import '../theme/app_theme.dart';
+import 'motion_ui/motion_ui.dart';
 
 /// High-contrast outdoor-readable Customer Summary Card with English/Odia toggle,
 /// fullscreen customer view, privacy reset callback, and HarfBuzz-shaped slip preview.
@@ -53,7 +54,7 @@ class _CustomerSummaryCardState extends State<CustomerSummaryCard> {
 
   void _openSlipPreview({bool? isOdiaOverride}) {
     Navigator.of(context).push(
-      CupertinoPageRoute<void>(
+      AppPageRoute<void>(
         builder: (_) => SlipPreviewScreen(
           summary: widget.summary,
           quarterLabel: widget.quarterLabel,
@@ -83,20 +84,27 @@ class _CustomerSummaryCardState extends State<CustomerSummaryCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
     final s = widget.summary;
+    final beamKey = '${s.titleEn}_${s.youPayDisplay}_${s.youGetDisplay}_$_isOdia';
 
     return DefaultTextStyle.merge(
       style: const TextStyle(
         fontFamily: 'NotoSans',
         fontFamilyFallback: _fontFallback,
       ),
-      child: Card(
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: cs.primary.withValues(alpha: 0.4), width: 1.5),
-        ),
-        child: Padding(
+      child: BorderBeam(
+        borderRadius: AppRadii.heroBorder,
+        beamColor: AppColors.beamAccent(context),
+        triggerKey: beamKey,
+        loop: false,
+        child: AppGlassCard(
+          borderRadius: AppRadii.heroBorder,
+          blurSigma: 20,
+          chromaticEdge: isDark,
+          tintColor: isDark ? const Color(0xFF13151B) : Colors.white,
+          tintOpacity: isDark ? 0.72 : 0.88,
+          borderColor: cs.primary.withValues(alpha: isDark ? 0.35 : 0.25),
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -107,31 +115,35 @@ class _CustomerSummaryCardState extends State<CustomerSummaryCard> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      _isOdia ? 'ଗ୍ରାହକ ସାରାଂଶ (Customer View)' : 'Customer Summary Card',
-                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                      _isOdia
+                          ? 'ଗ୍ରାହକ ସାରାଂଶ (Customer View)'
+                          : 'Customer Summary Card',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  SegmentedButton<bool>(
-                    showSelectedIcon: false,
-                    style: const ButtonStyle(
-                      visualDensity: VisualDensity.compact,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 112,
+                    child: AppSlidingPill(
+                      labels: const ['EN', 'ଓଡ଼ିଆ'],
+                      selectedIndex: _isOdia ? 1 : 0,
+                      height: 36,
+                      onChanged: (idx) => setState(() => _isOdia = idx == 1),
                     ),
-                    segments: const [
-                      ButtonSegment<bool>(value: false, label: Text('EN')),
-                      ButtonSegment<bool>(value: true, label: Text('ଓଡ଼ିଆ')),
-                    ],
-                    selected: {_isOdia},
-                    onSelectionChanged: (val) => setState(() => _isOdia = val.first),
                   ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    tooltip: _isOdia ? 'ଗ୍ରାହକଙ୍କୁ ଦେଖାନ୍ତୁ (Fullscreen)' : 'Show Customer (Fullscreen)',
-                    visualDensity: VisualDensity.compact,
-                    icon: Icon(Icons.fullscreen_rounded, color: cs.primary),
+                  const SizedBox(width: 6),
+                  AppIconButton(
+                    tooltip: _isOdia
+                        ? 'ଗ୍ରାହକଙ୍କୁ ଦେଖାନ୍ତୁ (Fullscreen)'
+                        : 'Show Customer (Fullscreen)',
+                    icon: Icons.fullscreen_rounded,
+                    color: cs.primary,
+                    size: 38,
+                    iconSize: 19,
                     onPressed: _openFullscreenPitch,
                   ),
                 ],
@@ -144,26 +156,31 @@ class _CustomerSummaryCardState extends State<CustomerSummaryCard> {
                 runSpacing: 6,
                 children: [
                   Chip(
-                    avatar: const Icon(Icons.trending_up, size: 16),
+                    avatar: const Icon(Icons.trending_up, size: 15),
                     visualDensity: VisualDensity.compact,
                     label: Text(
                       '${_isOdia ? s.gainLabelOr : s.gainLabelEn}: ${s.gainDisplay}',
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                      style: AppTypography.tabular(
+                        const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                      ),
                     ),
                     backgroundColor: cs.secondaryContainer,
                   ),
                   Chip(
-                    avatar: const Icon(Icons.schedule, size: 16),
+                    avatar: const Icon(Icons.schedule, size: 15),
                     visualDensity: VisualDensity.compact,
                     label: Text(
                       _isOdia ? s.tenureDisplayOr : s.tenureDisplayEn,
-                      style: const TextStyle(fontSize: 12),
+                      style: AppTypography.tabular(const TextStyle(fontSize: 12)),
                     ),
                   ),
                   Chip(
-                    avatar: const Icon(Icons.percent, size: 16),
+                    avatar: const Icon(Icons.percent, size: 15),
                     visualDensity: VisualDensity.compact,
-                    label: Text(s.rateBadge, style: const TextStyle(fontSize: 12)),
+                    label: Text(
+                      s.rateBadge,
+                      style: AppTypography.tabular(const TextStyle(fontSize: 12)),
+                    ),
                   ),
                 ],
               ),
@@ -174,7 +191,7 @@ class _CustomerSummaryCardState extends State<CustomerSummaryCard> {
                   decoration: row.isHighlighted
                       ? BoxDecoration(
                           color: cs.primaryContainer.withValues(alpha: 0.45),
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(10),
                         )
                       : null,
                   child: Row(
@@ -184,16 +201,22 @@ class _CustomerSummaryCardState extends State<CustomerSummaryCard> {
                         child: Text(
                           _isOdia ? row.labelOr : row.labelEn,
                           style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: row.isHighlighted ? FontWeight.w700 : FontWeight.w500,
+                            fontWeight: row.isHighlighted
+                                ? FontWeight.w700
+                                : FontWeight.w500,
                           ),
                         ),
                       ),
                       const SizedBox(width: 12),
                       Text(
                         row.value,
-                        style: theme.textTheme.bodyLarge?.copyWith(
-                          fontWeight: row.isHighlighted ? FontWeight.w800 : FontWeight.w700,
-                          color: row.isHighlighted ? cs.primary : null,
+                        style: AppTypography.tabular(
+                          theme.textTheme.bodyLarge?.copyWith(
+                            fontWeight: row.isHighlighted
+                                ? FontWeight.w800
+                                : FontWeight.w700,
+                            color: row.isHighlighted ? cs.primary : null,
+                          ),
                         ),
                       ),
                     ],
@@ -201,17 +224,23 @@ class _CustomerSummaryCardState extends State<CustomerSummaryCard> {
                 ),
               ),
               if (s.scheduleRows.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: () => setState(() => _showSchedule = !_showSchedule),
-                  icon: Icon(_showSchedule ? Icons.expand_less : Icons.table_chart_outlined),
-                  label: Text(
-                    _showSchedule
-                        ? (_isOdia ? 'ସାରଣୀ ଲୁଚାନ୍ତୁ' : 'Hide Detailed Table')
-                        : (_isOdia
-                            ? 'ବାର୍ଷିକ / ପର୍ଯ୍ୟାୟ ସାରଣୀ ଦେଖନ୍ତୁ (${s.scheduleRows.length})'
-                            : 'View Breakdown Table (${s.scheduleRows.length} rows)'),
+                const SizedBox(height: 10),
+                AppActionButton(
+                  label: _showSchedule
+                      ? (_isOdia ? 'ସାରଣୀ ଲୁଚାନ୍ତୁ' : 'Hide Detailed Table')
+                      : (_isOdia
+                          ? 'ବାର୍ଷିକ / ପର୍ଯ୍ୟାୟ ସାରଣୀ ଦେଖନ୍ତୁ (${s.scheduleRows.length})'
+                          : 'View Breakdown Table (${s.scheduleRows.length} rows)'),
+                  isPrimary: false,
+                  icon: MorphIcon(
+                    icon: _showSchedule
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    stateKey: _showSchedule,
+                    size: 19,
                   ),
+                  onPressed: () =>
+                      setState(() => _showSchedule = !_showSchedule),
                 ),
                 if (_showSchedule) ...[
                   const SizedBox(height: 8),
@@ -222,17 +251,34 @@ class _CustomerSummaryCardState extends State<CustomerSummaryCard> {
                       dataRowMinHeight: 32,
                       dataRowMaxHeight: 40,
                       columnSpacing: 18,
-                      columns: (_isOdia ? s.scheduleHeadersOr : s.scheduleHeadersEn)
+                      columns: (_isOdia
+                              ? s.scheduleHeadersOr
+                              : s.scheduleHeadersEn)
                           .map(
                             (h) => DataColumn(
-                              label: Text(h, style: const TextStyle(fontWeight: FontWeight.bold)),
+                              label: Text(
+                                h,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold),
+                              ),
                             ),
                           )
                           .toList(),
                       rows: s.scheduleRows
                           .map(
                             (cells) => DataRow(
-                              cells: cells.map((c) => DataCell(Text(c))).toList(),
+                              cells: cells
+                                  .map(
+                                    (c) => DataCell(
+                                      Text(
+                                        c,
+                                        style: AppTypography.tabular(
+                                          theme.textTheme.bodySmall,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
                             ),
                           )
                           .toList(),
@@ -245,8 +291,11 @@ class _CustomerSummaryCardState extends State<CustomerSummaryCard> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
-                    borderRadius: BorderRadius.circular(10),
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.05)
+                        : Colors.black.withValues(alpha: 0.035),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border(context)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -266,20 +315,22 @@ class _CustomerSummaryCardState extends State<CustomerSummaryCard> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  FilledButton.icon(
+                  AppActionButton(
+                    label: _isOdia ? 'ଗ୍ରାହକଙ୍କୁ ଦେଖାନ୍ତୁ' : 'Show Customer',
+                    icon: const Icon(Icons.fullscreen_rounded),
                     onPressed: _openFullscreenPitch,
-                    icon: const Icon(Icons.fullscreen),
-                    label: Text(_isOdia ? 'ଗ୍ରାହକଙ୍କୁ ଦେଖାନ୍ତୁ' : 'Show Customer'),
                   ),
-                  FilledButton.tonalIcon(
+                  AppActionButton(
+                    label: _isOdia ? 'ସ୍ଲିପ / PDF' : 'Slip / PDF',
+                    isPrimary: false,
+                    icon: const Icon(Icons.picture_as_pdf_outlined),
                     onPressed: _isExporting ? null : _openSlipPreview,
-                    icon: const Icon(Icons.picture_as_pdf),
-                    label: Text(_isOdia ? 'ସ୍ଲିପ / PDF' : 'Slip / PDF'),
                   ),
-                  OutlinedButton.icon(
+                  AppActionButton(
+                    label: _isOdia ? 'ଟେକ୍ସଟ ସେୟାର' : 'Share Text',
+                    isPrimary: false,
+                    icon: const Icon(Icons.share_outlined),
                     onPressed: _isExporting ? null : _handleShareText,
-                    icon: const Icon(Icons.share),
-                    label: Text(_isOdia ? 'ଟେକ୍ସଟ ସେୟାର' : 'Share Text'),
                   ),
                 ],
               ),
@@ -301,12 +352,25 @@ class _HeroPayGetBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final payNum = AppCurrencyFlow.parseNumeric(summary.youPayDisplay);
+    final getNum = AppCurrencyFlow.parseNumeric(summary.youGetDisplay);
+
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: cs.primary.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cs.primary.withValues(alpha: 0.3)),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            cs.primary.withValues(alpha: isDark ? 0.16 : 0.08),
+            (isDark ? AppColors.goldDark : cs.primary).withValues(alpha: isDark ? 0.06 : 0.03),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: cs.primary.withValues(alpha: isDark ? 0.36 : 0.25),
+        ),
       ),
       child: Row(
         children: [
@@ -316,15 +380,19 @@ class _HeroPayGetBox extends StatelessWidget {
               children: [
                 Text(
                   isOdia ? summary.youPayLabelOr : summary.youPayLabelEn,
-                  style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: cs.onSurfaceVariant,
+                  ),
                 ),
                 const SizedBox(height: 4),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
+                AppCurrencyFlow(
+                  value: payNum,
+                  formattedText: summary.youPayDisplay,
                   alignment: Alignment.centerLeft,
-                  child: Text(
-                    summary.youPayDisplay,
-                    style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900),
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.4,
                   ),
                 ),
               ],
@@ -332,7 +400,7 @@ class _HeroPayGetBox extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Icon(Icons.arrow_forward_rounded, size: 28, color: cs.primary),
+            child: Icon(Icons.arrow_forward_rounded, size: 26, color: cs.primary),
           ),
           Expanded(
             child: Column(
@@ -340,19 +408,21 @@ class _HeroPayGetBox extends StatelessWidget {
               children: [
                 Text(
                   isOdia ? summary.youGetLabelOr : summary.youGetLabelEn,
-                  style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: cs.onSurfaceVariant,
+                  ),
                   textAlign: TextAlign.end,
                 ),
                 const SizedBox(height: 4),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
+                AppCurrencyFlow(
+                  value: getNum,
+                  formattedText: summary.youGetDisplay,
                   alignment: Alignment.centerRight,
-                  child: Text(
-                    summary.youGetDisplay,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w900,
-                      color: cs.primary,
-                    ),
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w900,
+                    color: isDark ? AppColors.goldDark : cs.primary,
+                    letterSpacing: -0.4,
                   ),
                 ),
               ],
@@ -406,22 +476,18 @@ class _FullscreenCustomerPitchDialogState
           appBar: AppBar(
             title: Text(_isOdia ? 'ଗ୍ରାହକ ସୂଚନା' : 'Customer Pitch'),
             actions: [
-              Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: SegmentedButton<bool>(
-                  showSelectedIcon: false,
-                  style: const ButtonStyle(
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: SizedBox(
+                    width: 112,
+                    child: AppSlidingPill(
+                      labels: const ['EN', 'ଓଡ଼ିଆ'],
+                      selectedIndex: _isOdia ? 1 : 0,
+                      height: 36,
+                      onChanged: (idx) => setState(() => _isOdia = idx == 1),
+                    ),
                   ),
-                  segments: const [
-                    ButtonSegment(value: false, label: Text('EN')),
-                    ButtonSegment(value: true, label: Text('ଓଡ଼ିଆ')),
-                  ],
-                  selected: {_isOdia},
-                  onSelectionChanged: (v) => setState(() => _isOdia = v.first),
                 ),
-              ),
               if (widget.onResetRequested != null)
                 IconButton(
                   tooltip: _isOdia ? 'ହିସାବ ସଫା କରନ୍ତୁ' : 'Reset / Clear',
@@ -528,7 +594,7 @@ class _FullscreenCustomerPitchDialogState
                       child: FilledButton.icon(
                         onPressed: () {
                           Navigator.of(context).push(
-                            CupertinoPageRoute<void>(
+                            AppPageRoute<void>(
                               builder: (_) => SlipPreviewScreen(
                                 summary: s,
                                 quarterLabel: widget.quarterLabel,

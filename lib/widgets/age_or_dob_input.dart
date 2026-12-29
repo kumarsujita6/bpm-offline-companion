@@ -3,7 +3,9 @@ import 'package:cupertino_ui/cupertino_ui.dart'
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/app_theme.dart';
 import '../utils/age_dob_utils.dart';
+import 'motion_ui/motion_ui.dart';
 
 /// Input mode for customer age entry.
 enum AgeEntryMode { age, dob }
@@ -116,9 +118,8 @@ class _AgeOrDobInputState extends State<AgeOrDobInput> {
 
     var tempDate = pickerInitial;
 
-    final confirmedDate = await showModalBottomSheet<DateTime>(
+    final confirmedDate = await showAppGlassSheet<DateTime>(
       context: context,
-      showDragHandle: true,
       builder: (ctx) {
         final theme = Theme.of(ctx);
         final cs = theme.colorScheme;
@@ -128,57 +129,59 @@ class _AgeOrDobInputState extends State<AgeOrDobInput> {
               tempDate,
               referenceDate: _today,
             );
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Select Date of Birth',
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Age Next Birthday: $previewAnb yrs',
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  color: cs.primary,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Select Date of Birth',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
-                        ),
-                        FilledButton(
-                          onPressed: () => Navigator.of(ctx).pop(tempDate),
-                          child: const Text('Done'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      height: 216,
-                      child: CupertinoDatePicker(
-                        mode: CupertinoDatePickerMode.date,
-                        initialDateTime: pickerInitial,
-                        minimumDate: minDate,
-                        maximumDate: maxDate,
-                        onDateTimeChanged: (date) {
-                          setSheetState(() => tempDate = date);
-                        },
+                          const SizedBox(height: 2),
+                          Text(
+                            'Age Next Birthday: $previewAnb yrs',
+                            style: AppTypography.tabular(
+                              theme.textTheme.labelMedium?.copyWith(
+                                color: cs.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
+                    ),
+                    AppActionButton(
+                      label: 'Done',
+                      minHeight: 42,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 8,
+                      ),
+                      onPressed: () => Navigator.of(ctx).pop(tempDate),
                     ),
                   ],
                 ),
-              ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 216,
+                  child: CupertinoDatePicker(
+                    mode: CupertinoDatePickerMode.date,
+                    initialDateTime: pickerInitial,
+                    minimumDate: minDate,
+                    maximumDate: maxDate,
+                    onDateTimeChanged: (date) {
+                      setSheetState(() => tempDate = date);
+                    },
+                  ),
+                ),
+              ],
             );
           },
         );
@@ -206,22 +209,11 @@ class _AgeOrDobInputState extends State<AgeOrDobInput> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SegmentedButton<AgeEntryMode>(
-          showSelectedIcon: false,
-          segments: const [
-            ButtonSegment(
-              value: AgeEntryMode.age,
-              icon: Icon(Icons.person_outline, size: 18),
-              label: Text('Age'),
-            ),
-            ButtonSegment(
-              value: AgeEntryMode.dob,
-              icon: Icon(Icons.cake_outlined, size: 18),
-              label: Text('Date of Birth'),
-            ),
-          ],
-          selected: {_mode},
-          onSelectionChanged: (v) => _onModeChanged(v.first),
+        AppSlidingPill(
+          labels: const ['Age', 'Date of Birth'],
+          selectedIndex: _mode == AgeEntryMode.dob ? 1 : 0,
+          onChanged: (idx) =>
+              _onModeChanged(idx == 1 ? AgeEntryMode.dob : AgeEntryMode.age),
         ),
         const SizedBox(height: 12),
         if (_mode == AgeEntryMode.age)
@@ -279,9 +271,11 @@ class _AgeOrDobInputState extends State<AgeOrDobInput> {
                     const SizedBox(width: 6),
                     Text(
                       'Age Next Birthday: $_computedAnb yrs',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: cs.primary,
+                      style: AppTypography.tabular(
+                        theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: cs.primary,
+                        ),
                       ),
                     ),
                   ],

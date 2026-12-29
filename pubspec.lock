@@ -227,6 +227,15 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  flutter_motion_kit:
+    dependency: "direct main"
+    description:
+      path: "."
+      ref: "v0.2.0"
+      resolved-ref: "79951062ff8a294247de08c8dea8c9ad78fe60cb"
+      url: "https://github.com/kumarsujita6/flutter_motion_kit.git"
+    source: git
+    version: "0.2.0"
   flutter_test:
     dependency: "direct dev"
     description: flutter

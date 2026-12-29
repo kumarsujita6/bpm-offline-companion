@@ -7,6 +7,8 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../models/barcode_relay_item.dart';
 import '../services/barcode_relay_service.dart';
 import '../services/device_bridge.dart';
+import '../theme/app_theme.dart';
+import '../widgets/motion_ui/motion_ui.dart';
 
 enum RelayBarcodeSymbology {
   code128,
@@ -241,125 +243,115 @@ class _BarcodeDisplayScreenState extends State<BarcodeDisplayScreen> {
           ),
         ],
       ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Article ${_currentIndex + 1} of ${_items.length}',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: doneCount == _items.length
-                          ? const Color(0xFFE8F5E9)
-                          : cs.secondaryContainer,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Text(
-                      '$doneCount/${_items.length} scanned',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: doneCount == _items.length
-                            ? const Color(0xFF1B5E20)
-                            : cs.onSecondaryContainer,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(
-                  value: (_currentIndex + 1) / _items.length,
-                  minHeight: 7,
-                ),
-              ),
-              const SizedBox(height: 12),
-              SegmentedButton<RelayBarcodeSymbology>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(
-                    value: RelayBarcodeSymbology.code128,
-                    icon: Icon(Icons.view_week, size: 18),
-                    label: Text('Code 128', maxLines: 1, softWrap: false),
-                  ),
-                  ButtonSegment(
-                    value: RelayBarcodeSymbology.code39,
-                    icon: Icon(Icons.barcode_reader, size: 18),
-                    label: Text('Code 39', maxLines: 1, softWrap: false),
-                  ),
-                  ButtonSegment(
-                    value: RelayBarcodeSymbology.qrCode,
-                    icon: Icon(Icons.qr_code_2, size: 18),
-                    label: Text('QR Code', maxLines: 1, softWrap: false),
-                  ),
-                ],
-                selected: {_symbology},
-                onSelectionChanged: (selection) {
-                  setState(() => _symbology = selection.first);
-                },
-              ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: PageView.builder(
-                  controller: _pageController,
-                  itemCount: _items.length,
-                  onPageChanged: (index) {
-                    setState(() {
-                      _currentIndex = index;
-                      if (_isAutoPlayActive) {
-                        _countdownSeconds = _autoPlaySeconds;
-                      }
-                    });
-                  },
-                  itemBuilder: (context, index) {
-                    final item = _items[index];
-                    return Center(
-                      child: SingleChildScrollView(
-                        child: _WhiteBarcodeCard(
-                          item: item,
-                          symbology: _symbology,
+      body: AppAmbientBackdrop(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Article ${_currentIndex + 1} of ${_items.length}',
+                        style: AppTypography.tabular(
+                          theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w900,
+                          ),
                         ),
                       ),
-                    );
-                  },
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: doneCount == _items.length
+                            ? const Color(0xFFE8F5E9)
+                            : cs.secondaryContainer,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Text(
+                        '$doneCount/${_items.length} scanned',
+                        style: AppTypography.tabular(
+                          theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: doneCount == _items.length
+                                ? const Color(0xFF1B5E20)
+                                : cs.onSecondaryContainer,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 10),
-              FilledButton.tonalIcon(
-                onPressed: _toggleCurrentDone,
-                style: FilledButton.styleFrom(
-                  backgroundColor: currentItem.isDone
-                      ? const Color(0xFF2E7D32)
-                      : null,
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: LinearProgressIndicator(
+                    value: (_currentIndex + 1) / _items.length,
+                    minHeight: 7,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                AppSlidingPill(
+                  labels: const ['Code 128', 'Code 39', 'QR Code'],
+                  selectedIndex: _symbology.index,
+                  onChanged: (idx) => setState(
+                    () => _symbology = RelayBarcodeSymbology.values[idx],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: PageView.builder(
+                    controller: _pageController,
+                    itemCount: _items.length,
+                    onPageChanged: (index) {
+                      setState(() {
+                        _currentIndex = index;
+                        if (_isAutoPlayActive) {
+                          _countdownSeconds = _autoPlaySeconds;
+                        }
+                      });
+                    },
+                    itemBuilder: (context, index) {
+                      final item = _items[index];
+                      // STRICT GUARDRAIL: keep barcode card flat pure #FFFFFF with zero blur/beam/opacity FX.
+                      return Center(
+                        child: SingleChildScrollView(
+                          child: _WhiteBarcodeCard(
+                            item: item,
+                            symbology: _symbology,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 10),
+                AppActionButton(
+                  label: currentItem.isDone ? 'Scanned ✓' : 'Mark Scanned',
+                  isPrimary: currentItem.isDone,
+                  backgroundColor:
+                      currentItem.isDone ? const Color(0xFF2E7D32) : null,
                   foregroundColor: currentItem.isDone ? Colors.white : null,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  icon: MorphIcon(
+                    icon: currentItem.isDone
+                        ? Icons.check_circle
+                        : Icons.check_circle_outline,
+                    stateKey: currentItem.isDone,
+                    size: 19,
+                    color: currentItem.isDone ? Colors.white : cs.onSurface,
+                  ),
+                  onPressed: _toggleCurrentDone,
                 ),
-                icon: Icon(
-                  currentItem.isDone
-                      ? Icons.check_circle
-                      : Icons.check_circle_outline,
-                ),
-                label: Text(
-                  currentItem.isDone ? 'Scanned ✓' : 'Mark Scanned',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Card(
-                child: Padding(
+                const SizedBox(height: 8),
+                Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: cs.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.border(context)),
+                  ),
                   child: Row(
                     children: [
                       const Icon(Icons.timer_outlined, size: 18),
@@ -369,77 +361,122 @@ class _BarcodeDisplayScreenState extends State<BarcodeDisplayScreen> {
                           _isAutoPlayActive
                               ? 'Auto-Play: next in ${_countdownSeconds}s'
                               : 'Auto-Play (Vol ± steps)',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
+                          style: AppTypography.tabular(
+                            theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),
-                      ChoiceChip(
-                        label: const Text('3s'),
-                        selected: _autoPlaySeconds == 3,
-                        onSelected: (_) => _setAutoPlayInterval(3),
-                        visualDensity: VisualDensity.compact,
+                      SpringPress(
+                        pressedScale: 0.92,
+                        onTap: () => _setAutoPlayInterval(3),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _autoPlaySeconds == 3
+                                ? cs.primaryContainer
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(AppRadii.pill),
+                            border: Border.all(
+                              color: _autoPlaySeconds == 3
+                                  ? cs.primary.withValues(alpha: 0.5)
+                                  : AppColors.border(context),
+                            ),
+                          ),
+                          child: Text(
+                            '3s',
+                            style: AppTypography.tabular(
+                              theme.textTheme.labelSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 6),
-                      ChoiceChip(
-                        label: const Text('5s'),
-                        selected: _autoPlaySeconds == 5,
-                        onSelected: (_) => _setAutoPlayInterval(5),
-                        visualDensity: VisualDensity.compact,
+                      SpringPress(
+                        pressedScale: 0.92,
+                        onTap: () => _setAutoPlayInterval(5),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _autoPlaySeconds == 5
+                                ? cs.primaryContainer
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(AppRadii.pill),
+                            border: Border.all(
+                              color: _autoPlaySeconds == 5
+                                  ? cs.primary.withValues(alpha: 0.5)
+                                  : AppColors.border(context),
+                            ),
+                          ),
+                          child: Text(
+                            '5s',
+                            style: AppTypography.tabular(
+                              theme.textTheme.labelSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 8),
-                      FilledButton.icon(
-                        onPressed: _items.length <= 1 ? null : _toggleAutoPlay,
-                        style: FilledButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
+                      AppActionButton(
+                        label: _isAutoPlayActive ? 'Pause' : 'Auto',
+                        minHeight: 36,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
                         ),
-                        icon: Icon(
-                          _isAutoPlayActive ? Icons.pause : Icons.play_arrow,
+                        icon: MorphIcon(
+                          icon: _isAutoPlayActive
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          stateKey: _isAutoPlayActive,
                           size: 18,
+                          color: cs.onPrimary,
                         ),
-                        label: Text(_isAutoPlayActive ? 'Pause' : 'Auto'),
+                        onPressed: _items.length <= 1 ? null : _toggleAutoPlay,
                       ),
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 50,
-                      child: OutlinedButton.icon(
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: AppActionButton(
+                        label: 'Previous',
+                        minHeight: 50,
+                        isPrimary: false,
+                        icon: const Icon(Icons.arrow_back_rounded, size: 19),
                         onPressed: _currentIndex > 0
                             ? () => _goToPage(_currentIndex - 1)
                             : null,
-                        icon: const Icon(Icons.arrow_back),
-                        label: const Text(
-                          'Previous',
-                          style: TextStyle(fontWeight: FontWeight.w800),
-                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: SizedBox(
-                      height: 50,
-                      child: FilledButton.icon(
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: AppActionButton(
+                        label: 'Next',
+                        minHeight: 50,
+                        icon: const Icon(Icons.arrow_forward_rounded, size: 19),
                         onPressed: _currentIndex < _items.length - 1
                             ? () => _goToPage(_currentIndex + 1)
                             : null,
-                        icon: const Icon(Icons.arrow_forward),
-                        label: const Text(
-                          'Next',
-                          style: TextStyle(fontWeight: FontWeight.w800),
-                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

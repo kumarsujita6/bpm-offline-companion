@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import '../constants/app_info.dart';
 import '../models/calculation_result.dart';
 import '../services/slip_generator.dart';
+import '../theme/app_theme.dart';
+import '../widgets/motion_ui/motion_ui.dart';
 
 /// Real, visible preview screen rendering the Customer Pitch Slip via Flutter's
 /// HarfBuzz text shaping engine (`NotoSans` + `NotoSansOriya`) inside a solid white
@@ -139,90 +141,101 @@ class _SlipPreviewScreenState extends State<SlipPreviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(_isOdia ? 'ସ୍ଲିପ ପ୍ରିଭ୍ୟୁ' : 'Slip Preview'),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: SegmentedButton<bool>(
-              showSelectedIcon: false,
-              style: const ButtonStyle(
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            padding: const EdgeInsets.only(right: 6),
+            child: SizedBox(
+              width: 112,
+              child: AppSlidingPill(
+                labels: const ['EN', 'ଓଡ଼ିଆ'],
+                selectedIndex: _isOdia ? 1 : 0,
+                height: 36,
+                onChanged: (idx) => setState(() => _isOdia = idx == 1),
               ),
-              segments: const [
-                ButtonSegment<bool>(value: false, label: Text('EN')),
-                ButtonSegment<bool>(value: true, label: Text('ଓଡ଼ିଆ')),
-              ],
-              selected: {_isOdia},
-              onSelectionChanged: (val) => setState(() => _isOdia = val.first),
             ),
           ),
-          IconButton(
-            tooltip: _isOdia ? 'ଟେକ୍ସଟ ସେୟାର' : 'Share Text',
-            icon: const Icon(Icons.text_snippet_outlined),
-            onPressed: _isBusy ? null : _handleShareText,
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: AppIconButton(
+              tooltip: _isOdia ? 'ଟେକ୍ସଟ ସେୟାର' : 'Share Text',
+              icon: Icons.text_snippet_outlined,
+              size: 38,
+              iconSize: 18,
+              onPressed: _isBusy ? null : _handleShareText,
+            ),
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(
-          parent: AlwaysScrollableScrollPhysics(),
-        ),
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: RepaintBoundary(
-              key: _boundaryKey,
-              child: Material(
-                color: const Color(0xFFFFFFFF),
-                borderRadius: BorderRadius.circular(14),
-                elevation: 0,
-                child: _PrintableSlipContent(
-                  summary: widget.summary,
-                  isOdia: _isOdia,
-                  quarterLabel: widget.quarterLabel,
-                  effectiveFrom: widget.effectiveFrom,
-                  officeFooter: widget.officeFooter ?? AppInfo.slipFooter,
+      body: AppAmbientBackdrop(
+        child: SingleChildScrollView(
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: RepaintBoundary(
+                key: _boundaryKey,
+                child: Material(
+                  color: const Color(0xFFFFFFFF),
+                  borderRadius: BorderRadius.circular(14),
+                  elevation: 0,
+                  child: _PrintableSlipContent(
+                    summary: widget.summary,
+                    isOdia: _isOdia,
+                    quarterLabel: widget.quarterLabel,
+                    effectiveFrom: widget.effectiveFrom,
+                    officeFooter: widget.officeFooter ?? AppInfo.slipFooter,
+                  ),
                 ),
               ),
             ),
           ),
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-          decoration: BoxDecoration(
-            color: cs.surfaceContainerHigh,
-            border: Border(top: BorderSide(color: cs.outlineVariant)),
-          ),
+      bottomNavigationBar: LiquidGlassSurface(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+        blurSigma: MediaQuery.disableAnimationsOf(context) ? 0 : 18,
+        grouped: false,
+        chromaticEdge: false,
+        interactiveGlare: false,
+        tintColor: isDark ? AppColors.darkSurface : Colors.white,
+        tintOpacity: isDark ? 0.88 : 0.94,
+        borderColor: AppColors.border(context, strong: true),
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        child: SafeArea(
+          top: false,
           child: Row(
             children: [
               Expanded(
-                child: FilledButton.icon(
-                  onPressed: _isBusy ? null : _handleShareImage,
+                child: AppActionButton(
+                  label: _isOdia ? 'ଇମେଜ ସେୟାର' : 'Share Image',
                   icon: _isBusy
                       ? const SizedBox(
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
                         )
-                      : const Icon(Icons.share),
-                  label: Text(_isOdia ? 'ଇମେଜ ସେୟାର' : 'Share Image'),
+                      : const Icon(Icons.share, size: 18),
+                  onPressed: _isBusy ? null : _handleShareImage,
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: FilledButton.tonalIcon(
+                child: AppActionButton(
+                  label: _isOdia ? 'PDF / ପ୍ରିଣ୍ଟ' : 'Save / Print PDF',
+                  isPrimary: false,
+                  icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
                   onPressed: _isBusy ? null : _handlePrintPdf,
-                  icon: const Icon(Icons.picture_as_pdf),
-                  label: Text(_isOdia ? 'PDF / ପ୍ରିଣ୍ଟ' : 'Save / Print PDF'),
                 ),
               ),
             ],

@@ -6,9 +6,11 @@ import '../calculators/small_savings_calculator.dart';
 import '../models/rates_config.dart';
 import '../models/saved_quote.dart';
 import '../services/local_data_repository.dart';
+import '../theme/app_theme.dart';
 import '../utils/indian_currency_formatter.dart';
 import '../widgets/age_or_dob_input.dart';
 import '../widgets/customer_summary_card.dart';
+import '../widgets/motion_ui/motion_ui.dart';
 
 class PliRpliScreen extends StatefulWidget {
   const PliRpliScreen({
@@ -283,307 +285,415 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
       validationError = e.message.toString();
     }
 
+    final isDark = theme.brightness == Brightness.dark;
+    final categoryIndex = switch (_categoryFilter) {
+      'PLI' => 1,
+      'RPLI' => 2,
+      _ => 0,
+    };
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('PLI & RPLI Calculator'),
         actions: [
           if (result != null && result.isAvailable && widget.repository != null)
-            IconButton(
-              tooltip: 'Save Quote (Zero-PII)',
-              icon: const Icon(Icons.bookmark_add_outlined),
-              onPressed: () => _saveZeroPiiQuote(result!),
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: AppIconButton(
+                tooltip: 'Save Quote (Zero-PII)',
+                icon: Icons.bookmark_add_outlined,
+                size: 40,
+                iconSize: 19,
+                onPressed: () => _saveZeroPiiQuote(result!),
+              ),
             ),
         ],
       ),
-      body: ListView(
-        physics: const BouncingScrollPhysics(
-          parent: AlwaysScrollableScrollPhysics(),
-        ),
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        children: [
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'ALL', label: Text('All Plans')),
-              ButtonSegment(value: 'PLI', label: Text('PLI (Govt/Emp)')),
-              ButtonSegment(value: 'RPLI', label: Text('RPLI (Rural)')),
-            ],
-            selected: {_categoryFilter},
-            onSelectionChanged: (v) {
-              setState(() {
-                _categoryFilter = v.first;
-                final list = _filteredPolicies();
-                if (!list.contains(_policyType)) {
-                  _policyType = list.first;
-                  _syncDefaultsForPolicy();
-                }
-              });
-            },
-          ),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  DropdownButtonFormField<PolicyType>(
-                    initialValue: _policyType,
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: 'Select Policy Plan',
-                      border: const OutlineInputBorder(),
-                      helperText:
-                          'Declared Bonus: ₹${bonus.toStringAsFixed(0)} per ₹1,000 SA/year',
-                    ),
-                    items: policies
-                        .map(
-                          (p) => DropdownMenuItem(
-                            value: p,
-                            child: Text('${p.category} • ${p.labelEn}'),
+      body: AppAmbientBackdrop(
+        accentColor: isDark ? AppColors.goldDark : AppColors.amberLight,
+        child: BackdropGroup(
+          child: ListView(
+            physics: const BouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
+            ),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+            children: [
+              AppSlidingPill(
+                labels: const ['All Plans', 'PLI (Govt/Emp)', 'RPLI (Rural)'],
+                selectedIndex: categoryIndex,
+                onChanged: (idx) {
+                  final next = const ['ALL', 'PLI', 'RPLI'][idx];
+                  setState(() {
+                    _categoryFilter = next;
+                    final list = _filteredPolicies();
+                    if (!list.contains(_policyType)) {
+                      _policyType = list.first;
+                      _syncDefaultsForPolicy();
+                    }
+                  });
+                },
+              ),
+              const SizedBox(height: 12),
+              MotionEnter(
+                offsetY: 10,
+                child: AppGlassCard(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      DropdownButtonFormField<PolicyType>(
+                        initialValue: _policyType,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: 'Select Policy Plan',
+                          helperText:
+                              'Declared Bonus: ₹${bonus.toStringAsFixed(0)} per ₹1,000 SA/year',
+                        ),
+                        items: policies
+                            .map(
+                              (p) => DropdownMenuItem(
+                                value: p,
+                                child: Text('${p.category} • ${p.labelEn}'),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (val) {
+                          if (val == null) return;
+                          setState(() {
+                            _policyType = val;
+                            _syncDefaultsForPolicy();
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      AgeOrDobInput(
+                        initialAge: _effectiveAge ?? 30,
+                        ageLabel: _policyType == PolicyType.yugalSuraksha
+                            ? 'Proponent Age (Next Bday)'
+                            : 'Entry Age (Next Bday)',
+                        ageHelperText: '${cfg.minEntryAge}-${cfg.maxEntryAge} yrs',
+                        onEffectiveAgeChanged: (age) => setState(() {
+                          _effectiveAge = age;
+                        }),
+                      ),
+                      if (_policyType == PolicyType.yugalSuraksha) ...[
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _spouseAgeController,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          style: AppTypography.tabular(theme.textTheme.bodyLarge),
+                          decoration: InputDecoration(
+                            labelText: 'Spouse Age',
+                            helperText: () {
+                              final eq = _tryYugalEffectiveAge(
+                                _parsedAge(),
+                                _parsedSpouseAge(),
+                              );
+                              return eq == null ? 'Diff max 30 yrs' : 'Eq. Age: $eq';
+                            }(),
                           ),
-                        )
-                        .toList(),
-                    onChanged: (val) {
-                      if (val == null) return;
-                      setState(() {
-                        _policyType = val;
-                        _syncDefaultsForPolicy();
-                      });
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  AgeOrDobInput(
-                    initialAge: _effectiveAge ?? 30,
-                    ageLabel: _policyType == PolicyType.yugalSuraksha
-                        ? 'Proponent Age (Next Bday)'
-                        : 'Entry Age (Next Bday)',
-                    ageHelperText: '${cfg.minEntryAge}-${cfg.maxEntryAge} yrs',
-                    onEffectiveAgeChanged: (age) => setState(() {
-                      _effectiveAge = age;
-                    }),
-                  ),
-                  if (_policyType == PolicyType.yugalSuraksha) ...[
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _spouseAgeController,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: InputDecoration(
-                        labelText: 'Spouse Age',
-                        helperText: () {
-                          final eq = _tryYugalEffectiveAge(
-                            _parsedAge(),
-                            _parsedSpouseAge(),
-                          );
-                          return eq == null ? 'Diff max 30 yrs' : 'Eq. Age: $eq';
-                        }(),
-                        border: const OutlineInputBorder(),
+                          onChanged: (_) => setState(() {}),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      if (validOptions.isNotEmpty)
+                        DropdownButtonFormField<int>(
+                          initialValue: activeOption,
+                          decoration: InputDecoration(
+                            labelText: _optionFieldTitle(cfg),
+                          ),
+                          items: validOptions
+                              .map(
+                                (opt) => DropdownMenuItem(
+                                  value: opt,
+                                  child: Text(
+                                    _optionLabel(cfg, opt),
+                                    style: AppTypography.tabular(null),
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setState(() => _selectedOption = v);
+                          },
+                        ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _saController,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [IndianCurrencyInputFormatter()],
+                        style: AppTypography.tabular(
+                          theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        decoration: InputDecoration(
+                          labelText: 'Sum Assured (₹)',
+                          prefixText: '₹ ',
+                          helperText:
+                              'Min ${formatInr(cfg.minSumAssured)} • Max ${formatInr(cfg.maxSumAssured)}',
+                          isDense: true,
+                        ),
+                        onChanged: (_) => setState(() {}),
                       ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  if (validOptions.isNotEmpty)
-                    DropdownButtonFormField<int>(
-                      initialValue: activeOption,
-                      decoration: InputDecoration(
-                        labelText: _optionFieldTitle(cfg),
-                        border: const OutlineInputBorder(),
+                      const SizedBox(height: 8),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            if (cfg.minSumAssured <= 10000) 10000,
+                            20000,
+                            50000,
+                            100000,
+                            200000,
+                            500000,
+                          ]
+                              .map(
+                                (sa) => Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: SpringPress(
+                                    pressedScale: 0.92,
+                                    onTap: () => setState(
+                                      () => _saController.text =
+                                          formatIndianNumber(sa),
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 11,
+                                        vertical: 7,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isDark
+                                            ? Colors.white.withValues(alpha: 0.06)
+                                            : Colors.black.withValues(alpha: 0.04),
+                                        borderRadius:
+                                            BorderRadius.circular(AppRadii.pill),
+                                        border: Border.all(
+                                          color: AppColors.border(context),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        formatInr(sa),
+                                        style: AppTypography.tabular(
+                                          theme.textTheme.labelMedium?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                        ),
                       ),
-                      items: validOptions
-                          .map(
-                            (opt) => DropdownMenuItem(
-                              value: opt,
-                              child: Text(_optionLabel(cfg, opt)),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setState(() => _selectedOption = v);
-                      },
-                    ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _saController,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [IndianCurrencyInputFormatter()],
-                    decoration: InputDecoration(
-                      labelText: 'Sum Assured (₹)',
-                      prefixText: '₹ ',
-                      helperText:
-                          'Min ${formatInr(cfg.minSumAssured)} • Max ${formatInr(cfg.maxSumAssured)}',
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const SizedBox(height: 8),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        if (cfg.minSumAssured <= 10000) 10000,
-                        20000,
-                        50000,
-                        100000,
-                        200000,
-                        500000,
-                      ]
-                          .map(
-                            (sa) => Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: ActionChip(
-                                visualDensity: VisualDensity.compact,
-                                label: Text(formatInr(sa)),
-                                onPressed: () => setState(
-                                  () => _saController.text = formatIndianNumber(sa),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Payment Mode',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      GridView.count(
+                        crossAxisCount: 2,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        mainAxisSpacing: 8,
+                        crossAxisSpacing: 8,
+                        childAspectRatio: 3.3,
+                        children: PaymentMode.values.map((m) {
+                          final hasTable = cfg.tables[m]?.isAvailable ?? false;
+                          final hasMonthlyFallback =
+                              m != PaymentMode.monthly &&
+                              (cfg.tables[PaymentMode.monthly]?.isAvailable ?? false);
+                          final selected = m == _paymentMode;
+                          final statusColor = selected
+                              ? cs.onPrimaryContainer
+                              : (hasTable || hasMonthlyFallback
+                                  ? cs.onSurfaceVariant
+                                  : cs.error);
+
+                          return SpringPress(
+                            pressedScale: 0.94,
+                            onTap: () => setState(() => _paymentMode = m),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              curve: MotionCurves.easeOutExpo,
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? cs.primaryContainer
+                                    : (isDark
+                                        ? Colors.white.withValues(alpha: 0.05)
+                                        : Colors.black.withValues(alpha: 0.035)),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: selected
+                                      ? cs.primary.withValues(alpha: 0.7)
+                                      : AppColors.border(context),
+                                  width: selected ? 1.3 : 1.0,
                                 ),
                               ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    hasTable
+                                        ? Icons.check_circle_outline
+                                        : hasMonthlyFallback
+                                            ? Icons.calculate_outlined
+                                            : Icons.warning_amber_rounded,
+                                    size: 15,
+                                    color: statusColor,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      m.labelEn,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.labelLarge?.copyWith(
+                                        fontWeight: selected
+                                            ? FontWeight.w800
+                                            : FontWeight.w600,
+                                        color: selected
+                                            ? cs.onPrimaryContainer
+                                            : cs.onSurface,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          )
-                          .toList(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Payment Mode',
-                    style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: PaymentMode.values.map((m) {
-                      final hasTable = cfg.tables[m]?.isAvailable ?? false;
-                      final hasMonthlyFallback =
-                          m != PaymentMode.monthly &&
-                          (cfg.tables[PaymentMode.monthly]?.isAvailable ?? false);
-                      final selected = m == _paymentMode;
-                      return ChoiceChip(
-                        avatar: Icon(
-                          hasTable
-                              ? Icons.check_circle_outline
-                              : hasMonthlyFallback
-                                  ? Icons.calculate_outlined
-                                  : Icons.warning_amber_rounded,
-                          size: 16,
-                          color: (hasTable || hasMonthlyFallback) ? null : cs.error,
-                        ),
-                        label: Text(m.labelEn),
-                        selected: selected,
-                        onSelected: (_) => setState(() => _paymentMode = m),
-                      );
-                    }).toList(),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          if (validationError != null)
-            Card(
-              color: cs.errorContainer,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Icon(Icons.error_outline, color: cs.onErrorContainer),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        validationError,
-                        style: TextStyle(
-                          color: cs.onErrorContainer,
-                          fontWeight: FontWeight.w600,
-                        ),
+                          );
+                        }).toList(),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            )
-          else if (result != null && !result.isAvailable)
-            Card(
-              color: cs.tertiaryContainer,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              const SizedBox(height: 14),
+              if (validationError != null)
+                AppGlassCard(
+                  tintColor: cs.errorContainer,
+                  tintOpacity: isDark ? 0.65 : 0.85,
+                  borderColor: cs.error.withValues(alpha: 0.4),
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      Icon(Icons.error_outline, color: cs.onErrorContainer),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          validationError,
+                          style: TextStyle(
+                            color: cs.onErrorContainer,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else if (result != null && !result.isAvailable)
+                AppGlassCard(
+                  tintColor: cs.tertiaryContainer,
+                  tintOpacity: isDark ? 0.65 : 0.85,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.table_rows_outlined,
+                            color: cs.onTertiaryContainer,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Official Rate Table Missing for ${_paymentMode.labelEn}',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: cs.onTertiaryContainer,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(result.unavailableReasonEn ?? ''),
+                      const SizedBox(height: 12),
+                      if (result.availableModes.isNotEmpty)
+                        Wrap(
+                          spacing: 8,
+                          children: result.availableModes
+                              .map(
+                                (m) => AppActionButton(
+                                  label: 'Switch to ${m.labelEn}',
+                                  minHeight: 40,
+                                  isPrimary: false,
+                                  onPressed: () =>
+                                      setState(() => _paymentMode = m),
+                                ),
+                              )
+                              .toList(),
+                        ),
+                    ],
+                  ),
+                )
+              else if (result != null) ...[
+                if (result.isCalculatedViaModalRebate) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cs.secondaryContainer.withValues(alpha: 0.7),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
                       children: [
-                        Icon(Icons.table_rows_outlined, color: cs.onTertiaryContainer),
+                        Icon(
+                          Icons.info_outline,
+                          size: 16,
+                          color: cs.onSecondaryContainer,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Official Rate Table Missing for ${_paymentMode.labelEn}',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              color: cs.onTertiaryContainer,
+                            'Calculated via standard modal rebate',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: cs.onSecondaryContainer,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    Text(result.unavailableReasonEn ?? ''),
-                    const SizedBox(height: 12),
-                    if (result.availableModes.isNotEmpty)
-                      Wrap(
-                        spacing: 8,
-                        children: result.availableModes
-                            .map(
-                              (m) => FilledButton.tonal(
-                                onPressed: () => setState(() => _paymentMode = m),
-                                child: Text('Switch to ${m.labelEn}'),
-                              ),
-                            )
-                            .toList(),
-                      ),
-                  ],
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                MotionEnter(
+                  delay: const Duration(milliseconds: 35),
+                  offsetY: 12,
+                  child: CustomerSummaryCard(
+                    summary: result.toSummary(),
+                    quarterLabel: widget.ratesConfig.quarterLabel,
+                    effectiveFrom: widget.ratesConfig.effectiveFrom,
+                    officeFooter: widget.officeFooter,
+                    initialIsOdia: widget.initialIsOdia,
+                    onResetRequested: _resetPrivacy,
+                  ),
                 ),
-              ),
-            )
-          else if (result != null) ...[
-            if (result.isCalculatedViaModalRebate) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: cs.secondaryContainer.withValues(alpha: 0.65),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.info_outline,
-                      size: 16,
-                      color: cs.onSecondaryContainer,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Calculated via standard modal rebate',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: cs.onSecondaryContainer,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
+              ],
             ],
-            CustomerSummaryCard(
-              summary: result.toSummary(),
-              quarterLabel: widget.ratesConfig.quarterLabel,
-              effectiveFrom: widget.ratesConfig.effectiveFrom,
-              officeFooter: widget.officeFooter,
-              initialIsOdia: widget.initialIsOdia,
-              onResetRequested: _resetPrivacy,
-            ),
-          ],
-        ],
+          ),
+        ),
       ),
     );
   }

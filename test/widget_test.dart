@@ -279,7 +279,7 @@ void main() {
       scrollable: scrollable,
     );
     expect(find.text('About & App Updates'), findsOneWidget);
-    expect(find.text('v1.5.1'), findsOneWidget);
+    expect(find.text('v1.6.0'), findsOneWidget);
     expect(find.text('Check for Updates'), findsOneWidget);
   });
 

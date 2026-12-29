@@ -5,8 +5,10 @@ import '../models/calculation_result.dart';
 import '../models/rates_config.dart';
 import '../models/saved_quote.dart';
 import '../services/local_data_repository.dart';
+import '../theme/app_theme.dart';
 import '../utils/indian_currency_formatter.dart';
 import '../widgets/customer_summary_card.dart';
+import '../widgets/motion_ui/motion_ui.dart';
 
 enum SmallSavingsScheme {
   rd('5-Yr RD', '5-Year Recurring Deposit', 'rd_5yr'),
@@ -287,77 +289,78 @@ class _SmallSavingsScreenState extends State<SmallSavingsScreen> {
 
   void _showCheatSheet() {
     final ref = widget.ratesConfig.quickReference;
-    showModalBottomSheet<void>(
+    showAppGlassSheet<void>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
       builder: (ctx) {
         final theme = Theme.of(ctx);
         final cs = theme.colorScheme;
         final items = ref.values.toList();
-        return DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.72,
-          minChildSize: 0.45,
-          maxChildSize: 0.92,
-          builder: (_, scrollCtrl) => SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Quick-Reference Cheat Sheet',
-                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-                  ),
-                  Text(
-                    'Loaded offline from rates.json • Verify final rules with DoP circulars',
-                    style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                  const SizedBox(height: 10),
-                  Expanded(
-                    child: items.isEmpty
-                        ? const Center(child: Text('No quick-reference metadata available.'))
-                        : ListView.separated(
-                            controller: scrollCtrl,
-                            itemCount: items.length,
-                            separatorBuilder: (_, _) => const SizedBox(height: 10),
-                            itemBuilder: (_, idx) {
-                              final r = items[idx];
-                              final highlight = r.key == _scheme.rulesKey;
-                              return Card(
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Quick-Reference Cheat Sheet',
+                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              Text(
+                'Loaded offline from rates.json • Verify final rules with DoP circulars',
+                style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+              const SizedBox(height: 10),
+              Flexible(
+                child: items.isEmpty
+                    ? const Center(child: Text('No quick-reference metadata available.'))
+                    : ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: items.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (_, idx) {
+                          final r = items[idx];
+                          final highlight = r.key == _scheme.rulesKey;
+                          return Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: highlight
+                                  ? cs.primaryContainer.withValues(alpha: 0.35)
+                                  : Colors.white.withValues(
+                                      alpha: theme.brightness == Brightness.dark ? 0.05 : 0.7,
+                                    ),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
                                 color: highlight
-                                    ? cs.primaryContainer.withValues(alpha: 0.35)
-                                    : null,
-                                child: Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        r.title,
-                                        style: theme.textTheme.titleSmall?.copyWith(
-                                          fontWeight: FontWeight.w800,
-                                          color: highlight ? cs.primary : null,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      _CheatRow('Limits', r.limits),
-                                      _CheatRow('Tenure', r.tenure),
-                                      _CheatRow('Lock-in', r.lockIn),
-                                      _CheatRow('Premature', r.prematureClosure),
-                                      _CheatRow('Nomination', r.nomination),
-                                      _CheatRow('Eligibility', r.eligibility),
-                                    ],
+                                    ? cs.primary.withValues(alpha: 0.45)
+                                    : AppColors.border(ctx),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  r.title,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: highlight ? cs.primary : null,
                                   ),
                                 ),
-                              );
-                            },
-                          ),
-                  ),
-                ],
+                                const SizedBox(height: 6),
+                                _CheatRow('Limits', r.limits),
+                                _CheatRow('Tenure', r.tenure),
+                                _CheatRow('Lock-in', r.lockIn),
+                                _CheatRow('Premature', r.prematureClosure),
+                                _CheatRow('Nomination', r.nomination),
+                                _CheatRow('Eligibility', r.eligibility),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
               ),
-            ),
+            ],
           ),
         );
       },
@@ -376,321 +379,439 @@ class _SmallSavingsScreenState extends State<SmallSavingsScreen> {
     final totalRdDefaultFee = rdFeePerMonth * _rdDefaultMonths;
     final maxDefaults = widget.ratesConfig.smallSavings.rdMaxDefaultsAllowed;
 
+    final isDark = theme.brightness == Brightness.dark;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Small Savings Calculators'),
         actions: [
           if (summary != null && widget.repository != null)
-            IconButton(
-              tooltip: 'Save Quote (Zero-PII)',
-              icon: const Icon(Icons.bookmark_add_outlined),
-              onPressed: () => _saveZeroPiiQuote(summary),
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: AppIconButton(
+                tooltip: 'Save Quote (Zero-PII)',
+                icon: Icons.bookmark_add_outlined,
+                size: 40,
+                iconSize: 19,
+                onPressed: () => _saveZeroPiiQuote(summary),
+              ),
             ),
-          IconButton(
-            tooltip: 'Scheme Cheat Sheet',
-            icon: const Icon(Icons.menu_book_outlined),
-            onPressed: _showCheatSheet,
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: AppIconButton(
+              tooltip: 'Scheme Cheat Sheet',
+              icon: Icons.menu_book_outlined,
+              size: 40,
+              iconSize: 19,
+              onPressed: _showCheatSheet,
+            ),
           ),
         ],
       ),
-      body: ListView(
-        physics: const BouncingScrollPhysics(
-          parent: AlwaysScrollableScrollPhysics(),
-        ),
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        children: [
-          // Discoverable horizontal scheme selector with right-edge fade gradient
-          Stack(
+      body: AppAmbientBackdrop(
+        child: BackdropGroup(
+          child: ListView(
+            physics: const BouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
+            ),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
             children: [
+              // Discoverable horizontal scheme selector with SpringPress pills
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.only(right: 32),
+                padding: const EdgeInsets.only(bottom: 2),
                 child: Row(
                   children: SmallSavingsScheme.values.map((s) {
                     final selected = s == _scheme;
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(
-                          s.shortLabel,
-                          style: TextStyle(
-                            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                      child: SpringPress(
+                        pressedScale: 0.93,
+                        onTap: () => _onSchemeChanged(s),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          curve: MotionCurves.easeOutExpo,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? cs.primary
+                                : (isDark
+                                    ? Colors.white.withValues(alpha: 0.06)
+                                    : Colors.white),
+                            borderRadius: BorderRadius.circular(AppRadii.pill),
+                            border: Border.all(
+                              color: selected
+                                  ? cs.primary
+                                  : AppColors.border(context, strong: true),
+                            ),
+                          ),
+                          child: Text(
+                            s.shortLabel,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: selected ? Colors.white : cs.onSurface,
+                              fontWeight:
+                                  selected ? FontWeight.w800 : FontWeight.w600,
+                            ),
                           ),
                         ),
-                        selected: selected,
-                        onSelected: (_) => _onSchemeChanged(s),
                       ),
                     );
                   }).toList(),
                 ),
               ),
-              Positioned(
-                right: 0,
-                top: 0,
-                bottom: 0,
-                width: 36,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.centerLeft,
-                        end: Alignment.centerRight,
-                        colors: [
-                          theme.scaffoldBackgroundColor.withValues(alpha: 0),
-                          theme.scaffoldBackgroundColor,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
+              const SizedBox(height: 12),
+              MotionEnter(
+                offsetY: 10,
+                child: AppGlassCard(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        child: Text(
-                          _scheme.fullTitle,
-                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: cs.secondaryContainer,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          '${_currentRateDisplay().toStringAsFixed(1)}% p.a.',
-                          style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _amountController,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [IndianCurrencyInputFormatter()],
-                    decoration: InputDecoration(
-                      labelText: _amountLabel(),
-                      prefixText: '₹ ',
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const SizedBox(height: 8),
-                  // Compact single-row deposit presets
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: presets
-                          .map(
-                            (amt) => Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: ActionChip(
-                                visualDensity: VisualDensity.compact,
-                                label: Text(_compactPresetLabel(amt)),
-                                onPressed: () {
-                                  setState(() {
-                                    _amountController.text = formatIndianNumber(amt);
-                                  });
-                                },
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _scheme.fullTitle,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.2,
                               ),
                             ),
-                          )
-                          .toList(),
-                    ),
-                  ),
-                  if (_scheme == SmallSavingsScheme.rd) ...[
-                    const Divider(height: 18),
-                    Text(
-                      'Advance Deposit (Rebate): ${_rdAdvanceMonths == 0 ? 'None' : '$_rdAdvanceMonths mos'}',
-                      style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 4),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [0, 6, 12, 24, 36, 60]
-                            .map(
-                              (m) => Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: ChoiceChip(
-                                  visualDensity: VisualDensity.compact,
-                                  label: Text(m == 0 ? 'None' : '${m}m'),
-                                  selected: _rdAdvanceMonths == m,
-                                  onSelected: (_) => setState(() => _rdAdvanceMonths = m),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: cs.secondaryContainer,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              '${_currentRateDisplay().toStringAsFixed(1)}% p.a.',
+                              style: AppTypography.tabular(
+                                theme.textTheme.labelLarge?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: cs.onSecondaryContainer,
                                 ),
                               ),
-                            )
-                            .toList(),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Defaulted Months: $_rdDefaultMonths',
-                            style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
-                          ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _amountController,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [IndianCurrencyInputFormatter()],
+                        style: AppTypography.tabular(theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        )),
+                        decoration: InputDecoration(
+                          labelText: _amountLabel(),
+                          prefixText: '₹ ',
+                          isDense: true,
                         ),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                      const SizedBox(height: 10),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: presets
+                              .map(
+                                (amt) => Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: SpringPress(
+                                    pressedScale: 0.92,
+                                    onTap: () {
+                                      setState(() {
+                                        _amountController.text =
+                                            formatIndianNumber(amt);
+                                      });
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 7,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isDark
+                                            ? Colors.white.withValues(alpha: 0.06)
+                                            : Colors.black.withValues(alpha: 0.04),
+                                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                                        border: Border.all(
+                                          color: AppColors.border(context),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        _compactPresetLabel(amt),
+                                        style: AppTypography.tabular(
+                                          theme.textTheme.labelMedium?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                        ),
+                      ),
+                      if (_scheme == SmallSavingsScheme.rd) ...[
+                        const Divider(height: 20),
                         Text(
-                          _rdDefaultMonths > 0
-                              ? 'Fee: ${formatInr(totalRdDefaultFee, decimals: 2)}'
-                              : 'Fee: ₹0',
+                          'Advance Deposit (Rebate): ${_rdAdvanceMonths == 0 ? 'None' : '$_rdAdvanceMonths mos'}',
+                          style: AppTypography.tabular(
+                            theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [0, 6, 12, 24, 36, 60]
+                                .map(
+                                  (m) => Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: SpringPress(
+                                      pressedScale: 0.92,
+                                      onTap: () =>
+                                          setState(() => _rdAdvanceMonths = m),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 6,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: _rdAdvanceMonths == m
+                                              ? cs.primaryContainer
+                                              : (isDark
+                                                  ? Colors.white.withValues(alpha: 0.05)
+                                                  : Colors.black.withValues(alpha: 0.035)),
+                                          borderRadius:
+                                              BorderRadius.circular(AppRadii.pill),
+                                          border: Border.all(
+                                            color: _rdAdvanceMonths == m
+                                                ? cs.primary.withValues(alpha: 0.6)
+                                                : AppColors.border(context),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          m == 0 ? 'None' : '${m}m',
+                                          style: AppTypography.tabular(
+                                            theme.textTheme.labelMedium?.copyWith(
+                                              fontWeight: _rdAdvanceMonths == m
+                                                  ? FontWeight.w800
+                                                  : FontWeight.w600,
+                                              color: _rdAdvanceMonths == m
+                                                  ? cs.onPrimaryContainer
+                                                  : cs.onSurface,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Defaulted Months: $_rdDefaultMonths',
+                                style: AppTypography.tabular(
+                                  theme.textTheme.labelMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Text(
+                              _rdDefaultMonths > 0
+                                  ? 'Fee: ${formatInr(totalRdDefaultFee, decimals: 2)}'
+                                  : 'Fee: ₹0',
+                              style: AppTypography.tabular(
+                                theme.textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: _rdDefaultMonths > maxDefaults
+                                      ? cs.error
+                                      : cs.primary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          children: [
+                            AppIconButton(
+                              tooltip: 'Decrease defaulted months',
+                              icon: Icons.remove,
+                              size: 36,
+                              iconSize: 17,
+                              onPressed: _rdDefaultMonths > 0
+                                  ? () => setState(() => _rdDefaultMonths--)
+                                  : null,
+                            ),
+                            const Padding(
+                              padding: EdgeInsets.only(left: 6),
+                              child: Text(
+                                '0',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: AppTypography.tabularFeatures,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: Slider(
+                                value: _rdDefaultMonths.toDouble(),
+                                min: 0,
+                                max: 6,
+                                divisions: 6,
+                                label: '$_rdDefaultMonths mo',
+                                onChanged: (v) =>
+                                    setState(() => _rdDefaultMonths = v.round()),
+                              ),
+                            ),
+                            const Padding(
+                              padding: EdgeInsets.only(right: 6),
+                              child: Text(
+                                '6',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: AppTypography.tabularFeatures,
+                                ),
+                              ),
+                            ),
+                            AppIconButton(
+                              tooltip: 'Increase defaulted months',
+                              icon: Icons.add,
+                              size: 36,
+                              iconSize: 17,
+                              onPressed: _rdDefaultMonths < 6
+                                  ? () => setState(() => _rdDefaultMonths++)
+                                  : null,
+                            ),
+                          ],
+                        ),
+                        if (_rdDefaultMonths > maxDefaults)
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: cs.errorContainer,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              'Discontinued / Revival Alert: >$maxDefaults missed months discontinues the RD account. Revival must be completed within 2 months.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onErrorContainer,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                      if (_scheme == SmallSavingsScheme.ssa ||
+                          _scheme == SmallSavingsScheme.ppf) ...[
+                        const Divider(height: 20),
+                        AppSlidingPill(
+                          labels: const ['Yearly Lump Sum', 'Monthly Deposit'],
+                          selectedIndex: _isMonthlyContribution ? 1 : 0,
+                          onChanged: (idx) => setState(() {
+                            _isMonthlyContribution = idx == 1;
+                            _amountController.text = formatIndianNumber(
+                              _isMonthlyContribution ? 1000 : 10000,
+                            );
+                          }),
+                        ),
+                      ],
+                      if (_scheme == SmallSavingsScheme.td) ...[
+                        const Divider(height: 20),
+                        Text(
+                          'Select TD Tenure',
                           style: theme.textTheme.labelMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: _rdDefaultMonths > maxDefaults ? cs.error : cs.primary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      children: [
-                        IconButton.outlined(
-                          visualDensity: VisualDensity.compact,
-                          tooltip: 'Decrease defaulted months',
-                          onPressed: _rdDefaultMonths > 0
-                              ? () => setState(() => _rdDefaultMonths--)
-                              : null,
-                          icon: const Icon(Icons.remove, size: 18),
-                        ),
-                        const Padding(
-                          padding: EdgeInsets.only(left: 4),
-                          child: Text('0', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                        ),
-                        Expanded(
-                          child: Slider(
-                            value: _rdDefaultMonths.toDouble(),
-                            min: 0,
-                            max: 6,
-                            divisions: 6,
-                            label: '$_rdDefaultMonths mo',
-                            onChanged: (v) => setState(() => _rdDefaultMonths = v.round()),
-                          ),
-                        ),
-                        const Padding(
-                          padding: EdgeInsets.only(right: 4),
-                          child: Text('6', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                        ),
-                        IconButton.outlined(
-                          visualDensity: VisualDensity.compact,
-                          tooltip: 'Increase defaulted months',
-                          onPressed: _rdDefaultMonths < 6
-                              ? () => setState(() => _rdDefaultMonths++)
-                              : null,
-                          icon: const Icon(Icons.add, size: 18),
-                        ),
-                      ],
-                    ),
-                    if (_rdDefaultMonths > maxDefaults)
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: cs.errorContainer,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          'Discontinued / Revival Alert: >$maxDefaults missed months discontinues the RD account. Revival must be completed within 2 months.',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: cs.onErrorContainer,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                      ),
-                  ],
-                  if (_scheme == SmallSavingsScheme.ssa ||
-                      _scheme == SmallSavingsScheme.ppf) ...[
-                    const Divider(height: 18),
-                    SegmentedButton<bool>(
-                      segments: const [
-                        ButtonSegment(value: false, label: Text('Yearly Lump Sum')),
-                        ButtonSegment(value: true, label: Text('Monthly Deposit')),
+                        const SizedBox(height: 8),
+                        AppSlidingPill(
+                          labels: const ['1 Yr', '2 Yr', '3 Yr', '5 Yr'],
+                          selectedIndex: switch (_tdYears) {
+                            1 => 0,
+                            2 => 1,
+                            3 => 2,
+                            _ => 3,
+                          },
+                          onChanged: (idx) => setState(() {
+                            _tdYears = const [1, 2, 3, 5][idx];
+                          }),
+                        ),
                       ],
-                      selected: {_isMonthlyContribution},
-                      onSelectionChanged: (v) => setState(() {
-                        _isMonthlyContribution = v.first;
-                        _amountController.text =
-                            formatIndianNumber(_isMonthlyContribution ? 1000 : 10000);
-                      }),
-                    ),
-                  ],
-                  if (_scheme == SmallSavingsScheme.td) ...[
-                    const Divider(height: 18),
-                    Text(
-                      'Select TD Tenure',
-                      style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 6),
-                    SegmentedButton<int>(
-                      segments: const [
-                        ButtonSegment(value: 1, label: Text('1 Yr')),
-                        ButtonSegment(value: 2, label: Text('2 Yr')),
-                        ButtonSegment(value: 3, label: Text('3 Yr')),
-                        ButtonSegment(value: 5, label: Text('5 Yr')),
+                      if (_scheme == SmallSavingsScheme.mis) ...[
+                        const Divider(height: 20),
+                        AppSlidingPill(
+                          labels: const ['Single (Max ₹9L)', 'Joint (Max ₹15L)'],
+                          selectedIndex: _misJoint ? 1 : 0,
+                          onChanged: (idx) =>
+                              setState(() => _misJoint = idx == 1),
+                        ),
                       ],
-                      selected: {_tdYears},
-                      onSelectionChanged: (v) => setState(() => _tdYears = v.first),
-                    ),
-                  ],
-                  if (_scheme == SmallSavingsScheme.mis) ...[
-                    const Divider(height: 18),
-                    SegmentedButton<bool>(
-                      segments: const [
-                        ButtonSegment(value: false, label: Text('Single (Max ₹9L)')),
-                        ButtonSegment(value: true, label: Text('Joint (Max ₹15L)')),
+                      if (_scheme == SmallSavingsScheme.sb) ...[
+                        const Divider(height: 20),
+                        Text(
+                          'Estimation Period: $_sbMonths months',
+                          style: AppTypography.tabular(
+                            theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        Slider(
+                          value: _sbMonths.toDouble(),
+                          min: 1,
+                          max: 12,
+                          divisions: 11,
+                          label: '$_sbMonths months',
+                          onChanged: (v) => setState(() => _sbMonths = v.round()),
+                        ),
                       ],
-                      selected: {_misJoint},
-                      onSelectionChanged: (v) => setState(() => _misJoint = v.first),
-                    ),
-                  ],
-                  if (_scheme == SmallSavingsScheme.sb) ...[
-                    const Divider(height: 18),
-                    Text(
-                      'Estimation Period: $_sbMonths months',
-                      style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    Slider(
-                      value: _sbMonths.toDouble(),
-                      min: 1,
-                      max: 12,
-                      divisions: 11,
-                      label: '$_sbMonths months',
-                      onChanged: (v) => setState(() => _sbMonths = v.round()),
-                    ),
-                  ],
-                ],
+                    ],
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(height: 14),
+              if (summary != null)
+                MotionEnter(
+                  delay: const Duration(milliseconds: 35),
+                  offsetY: 12,
+                  child: CustomerSummaryCard(
+                    summary: summary,
+                    quarterLabel: widget.ratesConfig.quarterLabel,
+                    effectiveFrom: widget.ratesConfig.effectiveFrom,
+                    officeFooter: widget.officeFooter,
+                    initialIsOdia: widget.initialIsOdia,
+                    onResetRequested: _resetPrivacy,
+                  ),
+                )
+              else
+                const AppGlassCard(
+                  padding: EdgeInsets.all(16),
+                  child: Text('Enter a valid deposit amount above ₹0 to calculate.'),
+                ),
+            ],
           ),
-          const SizedBox(height: 12),
-          if (summary != null)
-            CustomerSummaryCard(
-              summary: summary,
-              quarterLabel: widget.ratesConfig.quarterLabel,
-              effectiveFrom: widget.ratesConfig.effectiveFrom,
-              officeFooter: widget.officeFooter,
-              initialIsOdia: widget.initialIsOdia,
-              onResetRequested: _resetPrivacy,
-            )
-          else
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('Enter a valid deposit amount above ₹0 to calculate.'),
-              ),
-            ),
-        ],
+        ),
       ),
     );
   }
