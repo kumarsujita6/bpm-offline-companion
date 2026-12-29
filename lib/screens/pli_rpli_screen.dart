@@ -320,6 +320,7 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
             children: [
               AppSlidingPill(
                 labels: const ['All Plans', 'PLI (Govt/Emp)', 'RPLI (Rural)'],
+                isPrimary: true,
                 selectedIndex: categoryIndex,
                 onChanged: (idx) {
                   final next = const ['ALL', 'PLI', 'RPLI'][idx];
@@ -353,7 +354,11 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
                             .map(
                               (p) => DropdownMenuItem(
                                 value: p,
-                                child: Text('${p.category} • ${p.labelEn}'),
+                                child: Text(
+                                  '${p.category} • ${p.labelEn}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             )
                             .toList(),
@@ -400,6 +405,7 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
                       if (validOptions.isNotEmpty)
                         DropdownButtonFormField<int>(
                           initialValue: activeOption,
+                          isExpanded: true,
                           decoration: InputDecoration(
                             labelText: _optionFieldTitle(cfg),
                           ),
@@ -409,6 +415,8 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
                                   value: opt,
                                   child: Text(
                                     _optionLabel(cfg, opt),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: AppTypography.tabular(null),
                                   ),
                                 ),
@@ -452,35 +460,16 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
                               .map(
                                 (sa) => Padding(
                                   padding: const EdgeInsets.only(right: 6),
-                                  child: SpringPress(
-                                    pressedScale: 0.92,
+                                  child: AppChipPill(
+                                    label: formatInr(sa),
+                                    selected: _parsedSa().round() == sa,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 11,
+                                      vertical: 7,
+                                    ),
                                     onTap: () => setState(
                                       () => _saController.text =
                                           formatIndianNumber(sa),
-                                    ),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 11,
-                                        vertical: 7,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: isDark
-                                            ? Colors.white.withValues(alpha: 0.06)
-                                            : Colors.black.withValues(alpha: 0.04),
-                                        borderRadius:
-                                            BorderRadius.circular(AppRadii.pill),
-                                        border: Border.all(
-                                          color: AppColors.border(context),
-                                        ),
-                                      ),
-                                      child: Text(
-                                        formatInr(sa),
-                                        style: AppTypography.tabular(
-                                          theme.textTheme.labelMedium?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ),
                                     ),
                                   ),
                                 ),
@@ -509,8 +498,14 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
                               m != PaymentMode.monthly &&
                               (cfg.tables[PaymentMode.monthly]?.isAvailable ?? false);
                           final selected = m == _paymentMode;
+                          final selectedTextColor = isDark
+                              ? AppColors.darkChipSelectedText
+                              : AppColors.lightChipSelectedText;
+                          final unselectedTextColor = isDark
+                              ? AppColors.darkChipText
+                              : AppColors.lightChipText;
                           final statusColor = selected
-                              ? cs.onPrimaryContainer
+                              ? selectedTextColor
                               : (hasTable || hasMonthlyFallback
                                   ? cs.onSurfaceVariant
                                   : cs.error);
@@ -519,21 +514,25 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
                             pressedScale: 0.94,
                             onTap: () => setState(() => _paymentMode = m),
                             child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
+                              duration: const Duration(milliseconds: 160),
                               curve: MotionCurves.easeOutExpo,
                               alignment: Alignment.center,
                               padding: const EdgeInsets.symmetric(horizontal: 10),
                               decoration: BoxDecoration(
                                 color: selected
-                                    ? cs.primaryContainer
+                                    ? (isDark
+                                        ? AppColors.darkChipSelectedBg
+                                        : AppColors.lightChipSelectedBg)
                                     : (isDark
-                                        ? Colors.white.withValues(alpha: 0.05)
-                                        : Colors.black.withValues(alpha: 0.035)),
+                                        ? AppColors.darkSurfaceElevated
+                                        : AppColors.lightSurfaceElevated),
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
                                   color: selected
-                                      ? cs.primary.withValues(alpha: 0.7)
-                                      : AppColors.border(context),
+                                      ? AppColors.darkChipSelectedBorder
+                                      : (isDark
+                                          ? AppColors.darkChipBorder
+                                          : AppColors.lightChipBorder),
                                   width: selected ? 1.3 : 1.0,
                                 ),
                               ),
@@ -560,8 +559,8 @@ class _PliRpliScreenState extends State<PliRpliScreen> {
                                             ? FontWeight.w800
                                             : FontWeight.w600,
                                         color: selected
-                                            ? cs.onPrimaryContainer
-                                            : cs.onSurface,
+                                            ? selectedTextColor
+                                            : unselectedTextColor,
                                       ),
                                     ),
                                   ),

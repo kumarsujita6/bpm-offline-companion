@@ -504,81 +504,65 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 30),
                   sliver: SliverList.list(
                     children: [
-                      // Frosted Hero Identity Banner
+                      // Crisp Solid Identity Header Banner (never truncates title on 360dp)
                       MotionEnter(
                         offsetY: 10,
                         scaleFrom: 0.985,
                         child: AppGlassCard(
                           borderRadius: AppRadii.heroBorder,
-                          blurSigma: 22,
-                          chromaticEdge: isDark,
-                          padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
+                          padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
                           tintColor: isDark
-                              ? const Color(0xFF13151B)
-                              : Colors.white,
-                          tintOpacity: isDark ? 0.72 : 0.85,
-                          borderColor: AppColors.border(context, strong: true),
+                              ? AppColors.darkSurfaceCard
+                              : AppColors.lightSurface,
+                          borderColor: isDark
+                              ? AppColors.darkBorder
+                              : AppColors.lightBorder,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Row(
                                 children: [
                                   Container(
-                                    width: 44,
-                                    height: 44,
+                                    width: 40,
+                                    height: 40,
                                     decoration: BoxDecoration(
                                       gradient: LinearGradient(
                                         begin: Alignment.topLeft,
                                         end: Alignment.bottomRight,
                                         colors: [
-                                          cs.primary,
                                           isDark
-                                              ? const Color(0xFF8E1616)
-                                              : const Color(0xFF991B1B),
+                                              ? AppColors.crimsonPill
+                                              : cs.primary,
+                                          const Color(0xFF8E1616),
                                         ],
                                       ),
-                                      borderRadius: BorderRadius.circular(14),
+                                      borderRadius: BorderRadius.circular(12),
                                     ),
                                     child: const Icon(
                                       Icons.markunread_mailbox_rounded,
                                       color: Colors.white,
-                                      size: 24,
+                                      size: 21,
                                     ),
                                   ),
-                                  const SizedBox(width: 12),
+                                  const SizedBox(width: 10),
                                   Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          AppInfo.appName,
-                                          style: theme.textTheme.titleLarge
-                                              ?.copyWith(
-                                            fontWeight: FontWeight.w900,
-                                            letterSpacing: -0.45,
-                                            height: 1.1,
-                                          ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        AppInfo.appName,
+                                        style: theme.textTheme.titleMedium
+                                            ?.copyWith(
+                                          fontSize: 18.5,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: -0.35,
+                                          height: 1.15,
                                         ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          officeTag.isNotEmpty
-                                              ? officeTag
-                                              : 'Offline Postal Counter Utility',
-                                          style: theme.textTheme.bodySmall
-                                              ?.copyWith(
-                                            color: cs.onSurfaceVariant,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ],
+                                        maxLines: 1,
+                                      ),
                                     ),
                                   ),
-                                  const SizedBox(width: 6),
+                                  const SizedBox(width: 8),
                                   AppIconButton(
                                     tooltip: widget.isDarkMode
                                         ? 'Switch to Light Mode'
@@ -587,31 +571,47 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                                         ? Icons.light_mode_rounded
                                         : Icons.dark_mode_rounded,
                                     stateKey: widget.isDarkMode,
-                                    size: 42,
-                                    iconSize: 19,
+                                    size: 38,
+                                    iconSize: 18,
                                     onPressed: widget.onToggleTheme,
                                   ),
-                                  const SizedBox(width: 8),
+                                  const SizedBox(width: 6),
                                   AppIconButton(
                                     tooltip: 'Rate Manager & Sync',
                                     icon: Icons.settings_outlined,
                                     showBadge: showSettingsBadge,
-                                    size: 42,
-                                    iconSize: 19,
+                                    size: 38,
+                                    iconSize: 18,
                                     onPressed: () => _openRateManager(context),
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 14),
+                              const SizedBox(height: 6),
+                              Text(
+                                officeTag.isNotEmpty
+                                    ? officeTag
+                                    : 'Offline Postal Counter Utility',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 12.5,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 12),
                               Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  _CompactStatusPill(
-                                    label: '$shortQuarter • Offline',
-                                    dotColor: _freshnessColor(freshness),
-                                    onTap: () => _showStatusDetailsSheet(context),
+                                  Flexible(
+                                    child: _CompactStatusPill(
+                                      label: '$shortQuarter • Offline',
+                                      dotColor: _freshnessColor(freshness),
+                                      onTap: () => _showStatusDetailsSheet(context),
+                                    ),
                                   ),
-                                  const Spacer(),
-                                  if (widget.repository != null)
+                                  if (widget.repository != null) ...[
+                                    const SizedBox(width: 8),
                                     SpringPress(
                                       onTap: () => _showSavedQuotesSheet(context),
                                       child: Container(
@@ -621,12 +621,14 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                                         ),
                                         decoration: BoxDecoration(
                                           color: isDark
-                                              ? Colors.white.withValues(alpha: 0.06)
-                                              : Colors.black.withValues(alpha: 0.045),
+                                              ? AppColors.darkSurfaceElevated
+                                              : AppColors.lightSurfaceElevated,
                                           borderRadius:
                                               BorderRadius.circular(AppRadii.pill),
                                           border: Border.all(
-                                            color: AppColors.border(context),
+                                            color: isDark
+                                                ? AppColors.darkChipBorder
+                                                : AppColors.lightChipBorder,
                                           ),
                                         ),
                                         child: Row(
@@ -635,7 +637,9 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                                             Icon(
                                               Icons.bookmark_outline,
                                               size: 15,
-                                              color: cs.primary,
+                                              color: isDark
+                                                  ? AppColors.goldDark
+                                                  : cs.primary,
                                             ),
                                             const SizedBox(width: 5),
                                             Text(
@@ -646,6 +650,9 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                                                 theme.textTheme.labelMedium
                                                     ?.copyWith(
                                                   fontWeight: FontWeight.w700,
+                                                  color: isDark
+                                                      ? AppColors.darkChipText
+                                                      : AppColors.lightText,
                                                 ),
                                               ),
                                             ),
@@ -653,6 +660,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                                         ),
                                       ),
                                     ),
+                                  ],
                                 ],
                               ),
                             ],
@@ -698,15 +706,18 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                         child: _DashboardTile(
                           icon: Icons.savings_outlined,
                           title: 'Small Savings Calculators',
-                          subtitle:
-                              'RD, SSA, TD (1/2/3/5-Yr), MIS, SCSS, PPF, NSC, KVP & SB',
+                          subtitle: 'Instant maturity & interest calculators',
                           accentColor: cs.primary,
                           onTap: () =>
                               _openSmallSavings(context, SmallSavingsScheme.rd),
                           quickChips: SmallSavingsScheme.values
                               .map(
-                                (scheme) => _CompactPillChip(
+                                (scheme) => AppChipPill(
                                   label: scheme.shortLabel,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 11,
+                                    vertical: 5,
+                                  ),
                                   onTap: () => _openSmallSavings(context, scheme),
                                 ),
                               )
@@ -741,12 +752,20 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                               : AppColors.amberLight,
                           onTap: () => _openPliRpli(context),
                           quickChips: [
-                            _CompactPillChip(
+                            AppChipPill(
                               label: 'PLI Plans (Govt)',
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 5,
+                              ),
                               onTap: () => _openPliRpli(context, filter: 'PLI'),
                             ),
-                            _CompactPillChip(
+                            AppChipPill(
                               label: 'RPLI Plans (Rural)',
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 5,
+                              ),
                               onTap: () => _openPliRpli(context, filter: 'RPLI'),
                             ),
                           ],
@@ -1032,10 +1051,12 @@ class _CompactStatusPill extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
           color: isDark
-              ? Colors.white.withValues(alpha: 0.06)
-              : Colors.black.withValues(alpha: 0.045),
+              ? AppColors.darkSurfaceElevated
+              : AppColors.lightSurfaceElevated,
           borderRadius: BorderRadius.circular(AppRadii.pill),
-          border: Border.all(color: AppColors.border(context)),
+          border: Border.all(
+            color: isDark ? AppColors.darkChipBorder : AppColors.lightChipBorder,
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1049,11 +1070,16 @@ class _CompactStatusPill extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Text(
-              label,
-              style: AppTypography.tabular(
-                theme.textTheme.labelMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.tabular(
+                  theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? AppColors.darkChipText : AppColors.lightText,
+                  ),
                 ),
               ),
             ),
@@ -1087,8 +1113,7 @@ class _QuarterlyReminderBanner extends StatelessWidget {
 
     return AppGlassCard(
       padding: const EdgeInsets.all(14),
-      tintColor: isDark ? const Color(0xFF2B1D06) : const Color(0xFFFFFBEB),
-      tintOpacity: isDark ? 0.72 : 0.90,
+      tintColor: isDark ? const Color(0xFF231807) : const Color(0xFFFFFBEB),
       borderColor: AppColors.amberAccent.withValues(alpha: 0.55),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1148,54 +1173,48 @@ class _AppUpdateBanner extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
 
-    return BorderBeam(
-      borderRadius: AppRadii.cardBorder,
-      beamColor: AppColors.beamAccent(context),
-      triggerKey: release.version,
-      loop: false,
-      child: AppGlassCard(
-        padding: const EdgeInsets.all(14),
-        borderColor: cs.primary.withValues(alpha: 0.45),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: cs.primary.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(Icons.system_update_rounded, color: cs.primary),
+    return AppGlassCard(
+      padding: const EdgeInsets.all(14),
+      borderColor: cs.primary.withValues(alpha: 0.5),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: cs.primary.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(12),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Update Available (v${release.version})',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
+            child: Icon(Icons.system_update_rounded, color: cs.primary),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Update Available (v${release.version})',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
                   ),
-                  Text(
-                    'Tap Update Now to install directly',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: cs.onSurfaceVariant,
-                    ),
+                ),
+                Text(
+                  'Tap Update Now to install directly',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            const SizedBox(width: 8),
-            AppActionButton(
-              label: 'Update Now',
-              minHeight: 40,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              onPressed: onUpdateNow,
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 8),
+          AppActionButton(
+            label: 'Update Now',
+            minHeight: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            onPressed: onUpdateNow,
+          ),
+        ],
       ),
     );
   }
@@ -1264,23 +1283,23 @@ class _DashboardTile extends StatelessWidget {
     return AppSpotlightTile(
       onTap: onTap,
       spotlightColor: accentColor,
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
                   color: accentColor.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(13),
+                  borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: accentColor.withValues(alpha: 0.25),
+                    color: accentColor.withValues(alpha: 0.28),
                   ),
                 ),
-                child: Icon(icon, color: accentColor, size: 22),
+                child: Icon(icon, color: accentColor, size: 21),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1290,16 +1309,19 @@ class _DashboardTile extends StatelessWidget {
                     Text(
                       title,
                       style: theme.textTheme.titleMedium?.copyWith(
+                        fontSize: 15.5,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.25,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 1),
                     Text(
                       subtitle,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: cs.onSurfaceVariant,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
@@ -1311,7 +1333,7 @@ class _DashboardTile extends StatelessWidget {
             ],
           ),
           if (quickChips.isNotEmpty) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -1319,45 +1341,6 @@ class _DashboardTile extends StatelessWidget {
             ),
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _CompactPillChip extends StatelessWidget {
-  const _CompactPillChip({
-    required this.label,
-    required this.onTap,
-  });
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return SpringPress(
-      onTap: onTap,
-      pressedScale: 0.92,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-        decoration: BoxDecoration(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.06)
-              : Colors.black.withValues(alpha: 0.04),
-          borderRadius: BorderRadius.circular(AppRadii.pill),
-          border: Border.all(color: AppColors.border(context)),
-        ),
-        child: Text(
-          label,
-          style: AppTypography.tabular(
-            theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -1386,10 +1369,13 @@ class _RateGridChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
         decoration: BoxDecoration(
           color: isDark
-              ? Colors.white.withValues(alpha: 0.05)
-              : Colors.black.withValues(alpha: 0.03),
+              ? AppColors.darkSurfaceElevated
+              : AppColors.lightSurfaceElevated,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border(context), width: 1),
+          border: Border.all(
+            color: isDark ? AppColors.darkChipBorder : AppColors.lightChipBorder,
+            width: 1,
+          ),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -1399,7 +1385,7 @@ class _RateGridChip extends StatelessWidget {
               child: Text(
                 label,
                 style: theme.textTheme.labelSmall?.copyWith(
-                  color: cs.onSurfaceVariant,
+                  color: isDark ? AppColors.darkPillInactiveText : cs.onSurfaceVariant,
                   fontWeight: FontWeight.w700,
                   fontSize: 10.5,
                 ),

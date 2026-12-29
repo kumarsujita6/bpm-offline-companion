@@ -2,6 +2,15 @@
 
 All notable changes to **Post Office Companion** are documented in this file.
 
+## [1.6.1] - 2026-12-30
+
+### Fixed
+- **Removed Muddy Frosted-Glass Glare**: Replaced `LiquidGlassSurface` and `SpotlightCard` glare across standard cards, sheets, dialogs, sticky footers, and the Home dashboard with crisp solid elevated surfaces (**AMOLED Dark**: `#000000` canvas, `#111318` cards, `#191C24` inner surfaces, `1px` `Color(0x1AFFFFFF)` border; **Light**: `#F3F5F8` canvas, pure `#FFFFFF` cards, `1px` `Color(0x140F172A)` border + soft shadow). Kept `flutter_motion_kit` focused on `MotionNumberFlow`, `SpringPress`, `MorphIcon`, `SlidingPillTrack`, and one-shot `BorderBeam` strictly on Hero Result / Customer Summary cards.
+- **High-Contrast Pills, Chips, Inputs & DOB Picker**: Tuned `SlidingPillTrack` tracks (`#191C24` / `#E6E9EF`), active pills (`#C8322B` primary / `#2A2F3D` neutral dark / `#FFFFFF` light), and inactive labels (`#A1A8B8` / `#475569`); added reusable `AppChipPill` (`#191C24` / `#2A303E` / `#CBD5E1` unselected, `#2B1416` / `#E04842` / `#FEE2E2` selected in dark); sharpened `InputDecorationTheme` borders, floating labels, and calendar icons; gave the DOB wheel bottom sheet a solid `#14171F` / `#FFFFFF` surface with `CupertinoTheme` brightness matching and high-contrast `#FBBF24` / `#B91C1C` ANB subtitle.
+- **Customer Summary Hero Polish**: Rich `#14161D` dark surface (`<8%` subtle corner glow, zero white fog) with pure `#FFFFFF` `Total Invested` and warm gold `#FBBF24` `Maturity` figures.
+- **Opaque Horizontal Slide Transitions**: Replaced translucent fade overlap in `AppTheme` and `AppPageRoute` with a crisp `240ms` opaque horizontal slide transition (`MotionCurves.easeOutExpo` / `snappyOut`) so screens never bleed through during navigation.
+- **Non-Truncating Headers & Cleaner Home Card**: Kept full `Post Office Companion` title untruncated on `360dp` phones with a dedicated full-width office subtitle line and compact `38dp` theme/settings buttons; shortened `Small Savings Calculators` AppBar title to `Small Savings`; replaced the redundant 9-scheme subtitle on the Home card with `"Instant maturity & interest calculators"`.
+
 ## [1.6.0] - 2026-12-29
 
 ### Added

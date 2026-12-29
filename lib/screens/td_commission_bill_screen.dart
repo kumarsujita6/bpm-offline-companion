@@ -731,21 +731,28 @@ class _TdCommissionBillScreenState extends State<TdCommissionBillScreen> {
                   ],
                 ),
               ),
-              // Frosted sticky commission footer with rolling MotionNumberFlow total
-              BorderBeam(
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                beamColor: AppColors.beamAccent(context),
-                triggerKey: totalFormatted,
-                loop: false,
-                child: LiquidGlassSurface(
+              // Solid sticky commission footer with rolling MotionNumberFlow total
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
                   borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                  blurSigma: 20,
-                  grouped: true,
-                  chromaticEdge: false,
-                  interactiveGlare: false,
-                  tintColor: isDark ? AppColors.darkSurface : Colors.white,
-                  tintOpacity: isDark ? 0.86 : 0.94,
-                  borderColor: AppColors.border(context, strong: true),
+                  border: Border.all(
+                    color: isDark
+                        ? AppColors.darkBorderStrong
+                        : AppColors.lightBorder,
+                    width: 1,
+                  ),
+                  boxShadow: isDark
+                      ? null
+                      : [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.06),
+                            blurRadius: 12,
+                            offset: const Offset(0, -4),
+                          ),
+                        ],
+                ),
+                child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
                   child: SafeArea(
                     top: false,

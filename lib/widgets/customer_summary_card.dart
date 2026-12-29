@@ -96,17 +96,30 @@ class _CustomerSummaryCardState extends State<CustomerSummaryCard> {
       child: BorderBeam(
         borderRadius: AppRadii.heroBorder,
         beamColor: AppColors.beamAccent(context),
+        strokeWidth: 1.25,
         triggerKey: beamKey,
         loop: false,
-        child: AppGlassCard(
-          borderRadius: AppRadii.heroBorder,
-          blurSigma: 20,
-          chromaticEdge: isDark,
-          tintColor: isDark ? const Color(0xFF13151B) : Colors.white,
-          tintOpacity: isDark ? 0.72 : 0.88,
-          borderColor: cs.primary.withValues(alpha: isDark ? 0.35 : 0.25),
-          padding: const EdgeInsets.all(16),
-          child: Column(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.darkHeroCard : AppColors.lightSurface,
+            gradient: RadialGradient(
+              center: const Alignment(-0.85, -0.9),
+              radius: 1.3,
+              colors: [
+                cs.primary.withValues(alpha: isDark ? 0.075 : 0.045),
+                isDark ? AppColors.darkHeroCard : AppColors.lightSurface,
+              ],
+            ),
+            borderRadius: AppRadii.heroBorder,
+            border: Border.all(
+              color: cs.primary.withValues(alpha: isDark ? 0.34 : 0.24),
+              width: 1,
+            ),
+            boxShadow: isDark ? null : AppColors.lightCardShadow,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
@@ -132,6 +145,7 @@ class _CustomerSummaryCardState extends State<CustomerSummaryCard> {
                       labels: const ['EN', 'ଓଡ଼ିଆ'],
                       selectedIndex: _isOdia ? 1 : 0,
                       height: 36,
+                      isPrimary: true,
                       onChanged: (idx) => setState(() => _isOdia = idx == 1),
                     ),
                   ),
@@ -292,10 +306,14 @@ class _CustomerSummaryCardState extends State<CustomerSummaryCard> {
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: isDark
-                        ? Colors.white.withValues(alpha: 0.05)
-                        : Colors.black.withValues(alpha: 0.035),
+                        ? AppColors.darkSurfaceElevated
+                        : AppColors.lightSurfaceElevated,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border(context)),
+                    border: Border.all(
+                      color: isDark
+                          ? AppColors.darkChipBorder
+                          : AppColors.lightChipBorder,
+                    ),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -335,6 +353,7 @@ class _CustomerSummaryCardState extends State<CustomerSummaryCard> {
                 ],
               ),
             ],
+            ),
           ),
         ),
       ),
@@ -359,17 +378,20 @@ class _HeroPayGetBox extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
+        color: isDark ? AppColors.darkSurfaceElevated : AppColors.lightSurfaceElevated,
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            cs.primary.withValues(alpha: isDark ? 0.16 : 0.08),
-            (isDark ? AppColors.goldDark : cs.primary).withValues(alpha: isDark ? 0.06 : 0.03),
+            cs.primary.withValues(alpha: isDark ? 0.075 : 0.05),
+            (isDark ? AppColors.goldDark : cs.primary).withValues(
+              alpha: isDark ? 0.04 : 0.02,
+            ),
           ],
         ),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: cs.primary.withValues(alpha: isDark ? 0.36 : 0.25),
+          color: cs.primary.withValues(alpha: isDark ? 0.28 : 0.22),
         ),
       ),
       child: Row(
@@ -392,6 +414,7 @@ class _HeroPayGetBox extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   style: theme.textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w900,
+                    color: isDark ? Colors.white : AppColors.lightText,
                     letterSpacing: -0.4,
                   ),
                 ),

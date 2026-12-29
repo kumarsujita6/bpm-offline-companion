@@ -326,14 +326,16 @@ class _SmallSavingsScreenState extends State<SmallSavingsScreen> {
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
                               color: highlight
-                                  ? cs.primaryContainer.withValues(alpha: 0.35)
-                                  : Colors.white.withValues(
-                                      alpha: theme.brightness == Brightness.dark ? 0.05 : 0.7,
-                                    ),
+                                  ? (theme.brightness == Brightness.dark
+                                      ? AppColors.darkChipSelectedBg
+                                      : AppColors.lightChipSelectedBg)
+                                  : (theme.brightness == Brightness.dark
+                                      ? AppColors.darkSurfaceElevated
+                                      : AppColors.lightSurfaceElevated),
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
                                 color: highlight
-                                    ? cs.primary.withValues(alpha: 0.45)
+                                    ? AppColors.darkChipSelectedBorder
                                     : AppColors.border(ctx),
                               ),
                             ),
@@ -383,7 +385,7 @@ class _SmallSavingsScreenState extends State<SmallSavingsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Small Savings Calculators'),
+        title: const Text('Small Savings'),
         actions: [
           if (summary != null && widget.repository != null)
             Padding(
@@ -391,8 +393,8 @@ class _SmallSavingsScreenState extends State<SmallSavingsScreen> {
               child: AppIconButton(
                 tooltip: 'Save Quote (Zero-PII)',
                 icon: Icons.bookmark_add_outlined,
-                size: 40,
-                iconSize: 19,
+                size: 38,
+                iconSize: 18,
                 onPressed: () => _saveZeroPiiQuote(summary),
               ),
             ),
@@ -401,8 +403,8 @@ class _SmallSavingsScreenState extends State<SmallSavingsScreen> {
             child: AppIconButton(
               tooltip: 'Scheme Cheat Sheet',
               icon: Icons.menu_book_outlined,
-              size: 40,
-              iconSize: 19,
+              size: 38,
+              iconSize: 18,
               onPressed: _showCheatSheet,
             ),
           ),
@@ -416,7 +418,7 @@ class _SmallSavingsScreenState extends State<SmallSavingsScreen> {
             ),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
             children: [
-              // Discoverable horizontal scheme selector with SpringPress pills
+              // Discoverable horizontal scheme selector with high-contrast SpringPress pills
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.only(bottom: 2),
@@ -429,7 +431,7 @@ class _SmallSavingsScreenState extends State<SmallSavingsScreen> {
                         pressedScale: 0.93,
                         onTap: () => _onSchemeChanged(s),
                         child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
+                          duration: const Duration(milliseconds: 180),
                           curve: MotionCurves.easeOutExpo,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 14,
@@ -437,21 +439,29 @@ class _SmallSavingsScreenState extends State<SmallSavingsScreen> {
                           ),
                           decoration: BoxDecoration(
                             color: selected
-                                ? cs.primary
+                                ? (isDark ? AppColors.crimsonPill : cs.primary)
                                 : (isDark
-                                    ? Colors.white.withValues(alpha: 0.06)
-                                    : Colors.white),
+                                    ? AppColors.darkSurfaceElevated
+                                    : AppColors.lightSurface),
                             borderRadius: BorderRadius.circular(AppRadii.pill),
                             border: Border.all(
                               color: selected
-                                  ? cs.primary
-                                  : AppColors.border(context, strong: true),
+                                  ? (isDark
+                                      ? AppColors.darkChipSelectedBorder
+                                      : cs.primary)
+                                  : (isDark
+                                      ? AppColors.darkChipBorder
+                                      : AppColors.lightChipBorder),
                             ),
                           ),
                           child: Text(
                             s.shortLabel,
                             style: theme.textTheme.labelMedium?.copyWith(
-                              color: selected ? Colors.white : cs.onSurface,
+                              color: selected
+                                  ? Colors.white
+                                  : (isDark
+                                      ? AppColors.darkChipText
+                                      : AppColors.lightChipText),
                               fontWeight:
                                   selected ? FontWeight.w800 : FontWeight.w600,
                             ),
@@ -525,37 +535,15 @@ class _SmallSavingsScreenState extends State<SmallSavingsScreen> {
                               .map(
                                 (amt) => Padding(
                                   padding: const EdgeInsets.only(right: 6),
-                                  child: SpringPress(
-                                    pressedScale: 0.92,
+                                  child: AppChipPill(
+                                    label: _compactPresetLabel(amt),
+                                    selected: parseIndianAmount(_amountController.text)?.round() == amt,
                                     onTap: () {
                                       setState(() {
                                         _amountController.text =
                                             formatIndianNumber(amt);
                                       });
                                     },
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 7,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: isDark
-                                            ? Colors.white.withValues(alpha: 0.06)
-                                            : Colors.black.withValues(alpha: 0.04),
-                                        borderRadius: BorderRadius.circular(AppRadii.pill),
-                                        border: Border.all(
-                                          color: AppColors.border(context),
-                                        ),
-                                      ),
-                                      child: Text(
-                                        _compactPresetLabel(amt),
-                                        style: AppTypography.tabular(
-                                          theme.textTheme.labelMedium?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
                                   ),
                                 ),
                               )
@@ -580,43 +568,15 @@ class _SmallSavingsScreenState extends State<SmallSavingsScreen> {
                                 .map(
                                   (m) => Padding(
                                     padding: const EdgeInsets.only(right: 6),
-                                    child: SpringPress(
-                                      pressedScale: 0.92,
+                                    child: AppChipPill(
+                                      label: m == 0 ? 'None' : '${m}m',
+                                      selected: _rdAdvanceMonths == m,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 6,
+                                      ),
                                       onTap: () =>
                                           setState(() => _rdAdvanceMonths = m),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                          vertical: 6,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: _rdAdvanceMonths == m
-                                              ? cs.primaryContainer
-                                              : (isDark
-                                                  ? Colors.white.withValues(alpha: 0.05)
-                                                  : Colors.black.withValues(alpha: 0.035)),
-                                          borderRadius:
-                                              BorderRadius.circular(AppRadii.pill),
-                                          border: Border.all(
-                                            color: _rdAdvanceMonths == m
-                                                ? cs.primary.withValues(alpha: 0.6)
-                                                : AppColors.border(context),
-                                          ),
-                                        ),
-                                        child: Text(
-                                          m == 0 ? 'None' : '${m}m',
-                                          style: AppTypography.tabular(
-                                            theme.textTheme.labelMedium?.copyWith(
-                                              fontWeight: _rdAdvanceMonths == m
-                                                  ? FontWeight.w800
-                                                  : FontWeight.w600,
-                                              color: _rdAdvanceMonths == m
-                                                  ? cs.onPrimaryContainer
-                                                  : cs.onSurface,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
                                     ),
                                   ),
                                 )
@@ -747,6 +707,7 @@ class _SmallSavingsScreenState extends State<SmallSavingsScreen> {
                         const SizedBox(height: 8),
                         AppSlidingPill(
                           labels: const ['1 Yr', '2 Yr', '3 Yr', '5 Yr'],
+                          isPrimary: true,
                           selectedIndex: switch (_tdYears) {
                             1 => 0,
                             2 => 1,

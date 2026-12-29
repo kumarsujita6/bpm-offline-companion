@@ -146,6 +146,7 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                 child: AppSlidingPill(
                   labels: const ['Smart Plan Finder', 'Lump Sum Comparison'],
+                  isPrimary: true,
                   selectedIndex: _selectedTabIndex,
                   onChanged: (idx) => setState(() => _selectedTabIndex = idx),
                 ),
@@ -271,37 +272,17 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen> {
                     .map(
                       (amt) => Expanded(
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 2),
-                          child: SpringPress(
-                            pressedScale: 0.92,
+                          padding: const EdgeInsets.symmetric(horizontal: 2.5),
+                          child: AppChipPill(
+                            label: _shortAmtChip(amt),
+                            selected: parseIndianAmount(_budgetCtrl.text)?.round() == amt,
+                            expandFit: true,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 7,
+                            ),
                             onTap: () => setState(
                               () => _budgetCtrl.text = formatIndianNumber(amt),
-                            ),
-                            child: Container(
-                              alignment: Alignment.center,
-                              padding: const EdgeInsets.symmetric(vertical: 7),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).brightness ==
-                                        Brightness.dark
-                                    ? Colors.white.withValues(alpha: 0.06)
-                                    : Colors.black.withValues(alpha: 0.04),
-                                borderRadius:
-                                    BorderRadius.circular(AppRadii.pill),
-                                border: Border.all(
-                                  color: AppColors.border(context),
-                                ),
-                              ),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  _shortAmtChip(amt),
-                                  style: AppTypography.tabular(
-                                    theme.textTheme.labelMedium?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                              ),
                             ),
                           ),
                         ),
@@ -404,28 +385,29 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen> {
 
   Widget _freqTile(PaymentMode mode) {
     final theme = Theme.of(context);
-    final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final selected = mode == _paymentMode;
     return SpringPress(
       pressedScale: 0.94,
       onTap: () => _onPaymentModeChanged(mode),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
+        duration: const Duration(milliseconds: 160),
         curve: MotionCurves.easeOutExpo,
         padding: const EdgeInsets.symmetric(vertical: 10),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: selected
-              ? cs.primaryContainer
+              ? (isDark
+                  ? AppColors.darkChipSelectedBg
+                  : AppColors.lightChipSelectedBg)
               : (isDark
-                  ? Colors.white.withValues(alpha: 0.05)
-                  : Colors.black.withValues(alpha: 0.035)),
+                  ? AppColors.darkSurfaceElevated
+                  : AppColors.lightSurfaceElevated),
           borderRadius: BorderRadius.circular(AppRadii.pill),
           border: Border.all(
             color: selected
-                ? cs.primary.withValues(alpha: 0.7)
-                : AppColors.border(context),
+                ? AppColors.darkChipSelectedBorder
+                : (isDark ? AppColors.darkChipBorder : AppColors.lightChipBorder),
             width: selected ? 1.3 : 1.0,
           ),
         ),
@@ -434,7 +416,11 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen> {
           textAlign: TextAlign.center,
           style: theme.textTheme.labelLarge?.copyWith(
             fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-            color: selected ? cs.onPrimaryContainer : cs.onSurface,
+            color: selected
+                ? (isDark
+                    ? AppColors.darkChipSelectedText
+                    : AppColors.lightChipSelectedText)
+                : (isDark ? AppColors.darkChipText : AppColors.lightChipText),
           ),
         ),
       ),
@@ -443,7 +429,6 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen> {
 
   Widget _buildLumpSumTab(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final calc = PlanFinderCalculator(widget.ratesConfig);
     final principal = _parsedLumpSum();
     final comparison = principal != null
@@ -491,36 +476,17 @@ class _SchemeComparisonScreenState extends State<SchemeComparisonScreen> {
                     .map(
                       (amt) => Expanded(
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 2),
-                          child: SpringPress(
-                            pressedScale: 0.92,
+                          padding: const EdgeInsets.symmetric(horizontal: 2.5),
+                          child: AppChipPill(
+                            label: _shortAmtChip(amt),
+                            selected: parseIndianAmount(_lumpSumCtrl.text)?.round() == amt,
+                            expandFit: true,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 7,
+                            ),
                             onTap: () => setState(
                               () => _lumpSumCtrl.text = formatIndianNumber(amt),
-                            ),
-                            child: Container(
-                              alignment: Alignment.center,
-                              padding: const EdgeInsets.symmetric(vertical: 7),
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? Colors.white.withValues(alpha: 0.06)
-                                    : Colors.black.withValues(alpha: 0.04),
-                                borderRadius:
-                                    BorderRadius.circular(AppRadii.pill),
-                                border: Border.all(
-                                  color: AppColors.border(context),
-                                ),
-                              ),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  _shortAmtChip(amt),
-                                  style: AppTypography.tabular(
-                                    theme.textTheme.labelMedium?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                              ),
                             ),
                           ),
                         ),
@@ -866,8 +832,15 @@ class _MatchedRpliCard extends StatelessWidget {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: cs.surfaceContainerHighest,
+                          color: isDark
+                              ? AppColors.darkSurfaceElevated
+                              : AppColors.lightSurfaceElevated,
                           borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isDark
+                                ? AppColors.darkChipBorder
+                                : AppColors.lightChipBorder,
+                          ),
                         ),
                         child: Text(
                           '${row[0]}: ${row[2]}',

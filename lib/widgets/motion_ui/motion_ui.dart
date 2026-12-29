@@ -6,9 +6,8 @@ import '../../theme/app_theme.dart';
 
 export 'package:flutter_motion_kit/flutter_motion_kit.dart';
 
-/// Subtle static ambient backdrop behind frosted [LiquidGlassSurface] panels so
-/// blur refraction reads with rich depth on AMOLED black and daylight white
-/// without any idle animation cost.
+/// Clean solid scaffold wrapper matching pitch-black AMOLED Dark or crisp Light
+/// canvas — no foggy glow wash behind cards.
 class AppAmbientBackdrop extends StatelessWidget {
   const AppAmbientBackdrop({
     super.key,
@@ -22,52 +21,30 @@ class AppAmbientBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryGlow = accentColor ?? (isDark ? AppColors.crimsonDark : AppColors.crimsonLight);
-    final secondaryGlow = isDark ? AppColors.goldDark : const Color(0xFF0F766E);
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkScaffold : AppColors.lightScaffold,
-        gradient: RadialGradient(
-          center: const Alignment(-0.75, -0.95),
-          radius: 1.15,
-          colors: [
-            primaryGlow.withValues(alpha: isDark ? 0.15 : 0.08),
-            Colors.transparent,
-          ],
-        ),
-      ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: const Alignment(0.95, -0.25),
-            radius: 1.0,
-            colors: [
-              secondaryGlow.withValues(alpha: isDark ? 0.10 : 0.05),
-              Colors.transparent,
-            ],
-          ),
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: child,
-        ),
+    return ColoredBox(
+      color: isDark ? AppColors.darkScaffold : AppColors.lightScaffold,
+      child: Material(
+        type: MaterialType.transparency,
+        child: child,
       ),
     );
   }
 }
 
-/// Standardized frosted glass panel wrapping [LiquidGlassSurface].
+/// Crisp solid elevated card replacing muddy frosted glass glare.
 ///
-/// Defaults to `grouped: true` so sibling cards inside a [BackdropGroup] share
-/// a single backdrop blur pass.
+/// - **Dark Mode:** `#111318` fill + crisp `1px` `Color(0x1AFFFFFF)` border.
+/// - **Light Mode:** `#FFFFFF` fill + `1px` `Color(0x140F172A)` border + subtle soft shadow.
+///
+/// Legacy glass parameters remain accepted for compatibility but never introduce
+/// milky specular overlays or blur fog.
 class AppGlassCard extends StatelessWidget {
   const AppGlassCard({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(16),
     this.borderRadius = AppRadii.cardBorder,
-    this.blurSigma = 18.0,
+    this.blurSigma = 0.0,
     this.grouped = true,
     this.tintColor,
     this.tintOpacity,
@@ -94,34 +71,32 @@ class AppGlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return LiquidGlassSurface(
-      borderRadius: borderRadius,
-      blurSigma: blurSigma,
-      grouped: grouped,
-      padding: padding,
-      tintColor: tintColor ?? (isDark ? AppColors.darkSurfaceElevated : Colors.white),
-      tintOpacity: tintOpacity ?? (isDark ? 0.62 : 0.78),
-      borderColor: borderColor ?? (isDark ? AppColors.darkBorderStrong : AppColors.lightBorder),
-      borderWidth: borderWidth,
-      chromaticEdge: chromaticEdge,
-      interactiveGlare: interactiveGlare,
-      shadows: shadows ?? (isDark ? const [] : [
-        BoxShadow(
-          color: const Color(0xFF0F1117).withValues(alpha: 0.06),
-          blurRadius: 18,
-          spreadRadius: -4,
-          offset: const Offset(0, 8),
+    final bg = tintColor ?? (isDark ? AppColors.darkSurfaceCard : AppColors.lightSurface);
+    final border = borderColor ?? (isDark ? AppColors.darkBorder : AppColors.lightBorder);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: borderRadius,
+        border: Border.all(color: border, width: borderWidth),
+        boxShadow: shadows ?? (isDark ? null : AppColors.lightCardShadow),
+      ),
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        child: Material(
+          type: MaterialType.transparency,
+          child: Padding(
+            padding: padding,
+            child: child,
+          ),
         ),
-      ]),
-      child: Material(
-        type: MaterialType.transparency,
-        child: child,
       ),
     );
   }
 }
 
-/// Hero calculation card combining one-shot [BorderBeam], [LiquidGlassSurface],
+/// Hero output card combining a subtle one-shot [BorderBeam] hairline, a clean
+/// rich solid surface (`#14161D` dark / `#FFFFFF` light with `<7%` corner glow),
 /// and a rolling tabular-figure [MotionNumberFlow] display.
 class AppHeroMetricCard extends StatelessWidget {
   const AppHeroMetricCard({
@@ -158,85 +133,80 @@ class AppHeroMetricCard extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final accent = accentColor ?? cs.primary;
     final beam = beamColor ?? (isDark ? AppColors.goldDark : accent);
+    final bg = isDark ? AppColors.darkHeroCard : AppColors.lightSurface;
 
     return BorderBeam(
       borderRadius: AppRadii.heroBorder,
       beamColor: beam,
-      strokeWidth: 1.35,
+      strokeWidth: 1.25,
       loop: false,
       triggerKey: triggerKey ?? formattedValue,
-      child: LiquidGlassSurface(
-        borderRadius: AppRadii.heroBorder,
-        blurSigma: 20,
-        grouped: grouped,
-        padding: const EdgeInsets.all(18),
-        tintColor: isDark ? const Color(0xFF13151B) : Colors.white,
-        tintOpacity: isDark ? 0.72 : 0.86,
-        borderColor: accent.withValues(alpha: isDark ? 0.35 : 0.28),
-        chromaticEdge: isDark,
-        interactiveGlare: false,
-        shadows: isDark
-            ? [
-                BoxShadow(
-                  color: accent.withValues(alpha: 0.14),
-                  blurRadius: 28,
-                  spreadRadius: -8,
-                  offset: const Offset(0, 12),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: bg,
+          gradient: RadialGradient(
+            center: const Alignment(-0.85, -0.9),
+            radius: 1.3,
+            colors: [
+              accent.withValues(alpha: isDark ? 0.07 : 0.045),
+              bg,
+            ],
+          ),
+          borderRadius: AppRadii.heroBorder,
+          border: Border.all(
+            color: accent.withValues(alpha: isDark ? 0.32 : 0.24),
+            width: 1,
+          ),
+          boxShadow: isDark ? null : AppColors.lightCardShadow,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      uppercaseLabel ? label.toUpperCase() : label,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: uppercaseLabel ? 0.9 : 0.1,
+                      ),
+                    ),
+                  ),
+                  ?trailing,
+                ],
+              ),
+              const SizedBox(height: 6),
+              AppCurrencyFlow(
+                value: value,
+                formattedText: formattedValue,
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -0.6,
+                  color: isDark ? AppColors.goldDark : cs.onSurface,
                 ),
-              ]
-            : [
-                BoxShadow(
-                  color: accent.withValues(alpha: 0.10),
-                  blurRadius: 22,
-                  spreadRadius: -6,
-                  offset: const Offset(0, 10),
-                ),
-              ],
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    uppercaseLabel ? label.toUpperCase() : label,
-                    style: theme.textTheme.labelSmall?.copyWith(
+              ),
+              if (subtitle != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  subtitle!,
+                  style: AppTypography.tabular(
+                    theme.textTheme.bodySmall?.copyWith(
                       color: cs.onSurfaceVariant,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: uppercaseLabel ? 0.9 : 0.1,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
-                ?trailing,
               ],
-            ),
-            const SizedBox(height: 6),
-            AppCurrencyFlow(
-              value: value,
-              formattedText: formattedValue,
-              style: theme.textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w900,
-                letterSpacing: -0.6,
-                color: cs.onSurface,
-              ),
-            ),
-            if (subtitle != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                subtitle!,
-                style: AppTypography.tabular(
-                  theme.textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
+              if (footer != null) ...[
+                const SizedBox(height: 12),
+                footer!,
+              ],
             ],
-            if (footer != null) ...[
-              const SizedBox(height: 12),
-              footer!,
-            ],
-          ],
+          ),
         ),
       ),
     );
@@ -285,8 +255,8 @@ class AppCurrencyFlow extends StatelessWidget {
   }
 }
 
-/// Interactive tactile tile combining [SpotlightCard] and [SpringPress]
-/// without nested button gesture-arena conflicts.
+/// Interactive tactile tile wrapping a crisp solid [AppGlassCard] in [SpringPress]
+/// — zero foggy spotlight or glass glare.
 class AppSpotlightTile extends StatelessWidget {
   const AppSpotlightTile({
     super.key,
@@ -317,21 +287,13 @@ class AppSpotlightTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final card = SpotlightCard(
+    final card = AppGlassCard(
+      padding: padding,
       borderRadius: borderRadius,
-      spotlightColor: spotlightColor ?? (isDark ? AppColors.goldDark : AppColors.crimsonLight),
-      radius: 150,
-      maxAlpha: isDark ? 0.14 : 0.08,
-      child: AppGlassCard(
-        padding: padding,
-        borderRadius: borderRadius,
-        grouped: grouped,
-        tintColor: tintColor,
-        tintOpacity: tintOpacity,
-        borderColor: borderColor,
-        child: child,
-      ),
+      grouped: grouped,
+      tintColor: tintColor,
+      borderColor: borderColor,
+      child: child,
     );
 
     if (onTap == null && onLongPress == null) return card;
@@ -341,6 +303,76 @@ class AppSpotlightTile extends StatelessWidget {
       onLongPress: onLongPress,
       pressedScale: pressedScale,
       child: card,
+    );
+  }
+}
+
+/// High-contrast selectable chip pill wrapped in [SpringPress].
+///
+/// - **Unselected Dark:** `#191C24` fill, `#2A303E` border, `#CBD5E1` text.
+/// - **Selected Dark:** `#2B1416` fill, `#E04842` border, `#FEE2E2` bold text.
+/// - **Unselected Light:** `#F1F3F6` fill, `#D5DBE5` border, `#334155` text.
+/// - **Selected Light:** `#FDECEC` fill, `#E04842` border, `#B91C1C` bold text.
+class AppChipPill extends StatelessWidget {
+  const AppChipPill({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.selected = false,
+    this.padding = const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+    this.expandFit = false,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final bool selected;
+  final EdgeInsetsGeometry padding;
+  final bool expandFit;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    final Color bg;
+    final Color border;
+    final Color fg;
+    if (selected) {
+      bg = isDark ? AppColors.darkChipSelectedBg : AppColors.lightChipSelectedBg;
+      border = isDark ? AppColors.darkChipSelectedBorder : AppColors.lightChipSelectedBorder;
+      fg = isDark ? AppColors.darkChipSelectedText : AppColors.lightChipSelectedText;
+    } else {
+      bg = isDark ? AppColors.darkSurfaceElevated : AppColors.lightSurfaceElevated;
+      border = isDark ? AppColors.darkChipBorder : AppColors.lightChipBorder;
+      fg = isDark ? AppColors.darkChipText : AppColors.lightChipText;
+    }
+
+    final textWidget = Text(
+      label,
+      maxLines: 1,
+      style: AppTypography.tabular(
+        theme.textTheme.labelMedium?.copyWith(
+          color: fg,
+          fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+        ),
+      ),
+    );
+
+    return SpringPress(
+      onTap: onTap,
+      pressedScale: 0.92,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: MotionCurves.easeOutExpo,
+        alignment: expandFit ? Alignment.center : null,
+        padding: padding,
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+          border: Border.all(color: border, width: selected ? 1.25 : 1.0),
+        ),
+        child: expandFit ? FittedBox(fit: BoxFit.scaleDown, child: textWidget) : textWidget,
+      ),
     );
   }
 }
@@ -382,14 +414,12 @@ class AppActionButton extends StatelessWidget {
     final Color fg;
     final Border? border;
     if (isPrimary) {
-      bg = backgroundColor ?? cs.primary;
-      fg = foregroundColor ?? cs.onPrimary;
+      bg = backgroundColor ?? (isDark ? AppColors.crimsonPill : cs.primary);
+      fg = foregroundColor ?? Colors.white;
       border = borderColor != null ? Border.all(color: borderColor!, width: 1) : null;
     } else {
       bg = backgroundColor ??
-          (isDark
-              ? Colors.white.withValues(alpha: 0.07)
-              : Colors.black.withValues(alpha: 0.04));
+          (isDark ? AppColors.darkSurfaceElevated : AppColors.lightSurfaceElevated);
       fg = foregroundColor ?? cs.onSurface;
       border = Border.all(
         color: borderColor ?? AppColors.border(context, strong: true),
@@ -452,8 +482,8 @@ class AppActionButton extends StatelessWidget {
   }
 }
 
-/// Tactile circular glass/surface icon button wrapping [SpringPress] and optional
-/// [MorphIcon] state swaps. Enforces a comfortable 44–48dp hit target.
+/// Tactile circular solid icon button wrapping [SpringPress] and optional
+/// [MorphIcon] state swaps.
 class AppIconButton extends StatelessWidget {
   const AppIconButton({
     super.key,
@@ -464,8 +494,8 @@ class AppIconButton extends StatelessWidget {
     this.color,
     this.backgroundColor,
     this.showBadge = false,
-    this.size = 44.0,
-    this.iconSize = 20.0,
+    this.size = 40.0,
+    this.iconSize = 19.0,
   });
 
   final String tooltip;
@@ -484,7 +514,7 @@ class AppIconButton extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final iconColor = color ?? cs.onSurface;
     final bg = backgroundColor ??
-        (isDark ? Colors.white.withValues(alpha: 0.08) : Colors.white.withValues(alpha: 0.9));
+        (isDark ? AppColors.darkSurfaceElevated : AppColors.lightSurface);
 
     final glyph = stateKey == null
         ? Icon(icon, size: iconSize, color: iconColor)
@@ -525,8 +555,8 @@ class AppIconButton extends StatelessWidget {
                 ),
                 if (showBadge)
                   Positioned(
-                    right: 1,
-                    top: 1,
+                    right: 0,
+                    top: 0,
                     child: Container(
                       width: 10,
                       height: 10,
@@ -578,39 +608,29 @@ class AppSectionLabel extends StatelessWidget {
   }
 }
 
-/// Crisp theme-aware page transition using [MotionCurves.easeOutExpo] and
-/// [MotionCurves.snappyOut]. Honors `MediaQuery.disableAnimationsOf(context)`.
+/// Crisp **opaque** horizontal slide transition (240ms, `MotionCurves.easeOutExpo`).
+/// Zero translucent ghosting or bleed-through between incoming and outgoing screens.
 class AppPageRoute<T> extends PageRouteBuilder<T> {
   AppPageRoute({
     required WidgetBuilder builder,
     super.settings,
   }) : super(
-          transitionDuration: const Duration(milliseconds: 280),
-          reverseTransitionDuration: const Duration(milliseconds: 210),
+          opaque: true,
+          transitionDuration: const Duration(milliseconds: 240),
+          reverseTransitionDuration: const Duration(milliseconds: 200),
           pageBuilder: (context, animation, secondaryAnimation) => builder(context),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            if (MediaQuery.disableAnimationsOf(context)) return child;
-            final curved = CurvedAnimation(
-              parent: animation,
-              curve: MotionCurves.easeOutExpo,
-              reverseCurve: MotionCurves.snappyOut,
-            );
-            return FadeTransition(
-              opacity: Tween<double>(begin: 0.0, end: 1.0).animate(curved),
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: const Offset(0.06, 0),
-                  end: Offset.zero,
-                ).animate(curved),
-                child: child,
-              ),
-            );
-          },
+          transitionsBuilder: (context, animation, secondaryAnimation, child) =>
+              buildOpaqueSlideTransition(
+            context: context,
+            animation: animation,
+            secondaryAnimation: secondaryAnimation,
+            child: child,
+          ),
         );
 }
 
-/// Displays a frosted [LiquidGlassSurface] modal bottom sheet with crisp spring timing
-/// and a clean handle bar.
+/// Displays a crisp solid elevated modal bottom sheet (`#14171F` dark / `#FFFFFF` light)
+/// with smooth spring-like timing and a clean handle bar.
 Future<T?> showAppGlassSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -623,63 +643,67 @@ Future<T?> showAppGlassSheet<T>({
     backgroundColor: Colors.transparent,
     isScrollControlled: isScrollControlled,
     useSafeArea: useSafeArea,
-    barrierColor: Colors.black.withValues(alpha: isDark ? 0.65 : 0.35),
+    barrierColor: Colors.black.withValues(alpha: isDark ? 0.72 : 0.42),
     sheetAnimationStyle: AnimationStyle(
-      duration: const Duration(milliseconds: 300),
-      reverseDuration: const Duration(milliseconds: 210),
+      duration: const Duration(milliseconds: 260),
+      reverseDuration: const Duration(milliseconds: 190),
       curve: MotionCurves.easeOutExpo,
       reverseCurve: MotionCurves.snappyOut,
     ),
     builder: (ctx) {
-      final disableAnim = MediaQuery.disableAnimationsOf(ctx);
       final isDarkCtx = Theme.of(ctx).brightness == Brightness.dark;
       final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
 
-      final content = LiquidGlassSurface(
-        borderRadius: AppRadii.sheetBorder,
-        blurSigma: disableAnim ? 0 : 24,
-        grouped: false,
-        tintColor: isDarkCtx ? AppColors.darkSurface : Colors.white,
-        tintOpacity: isDarkCtx ? 0.86 : 0.92,
-        borderColor: isDarkCtx ? AppColors.darkBorderStrong : AppColors.lightBorderStrong,
-        chromaticEdge: false,
-        interactiveGlare: false,
-        padding: EdgeInsets.fromLTRB(20, 10, 20, 20 + bottomInset),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 14),
-                  decoration: BoxDecoration(
-                    color: (isDarkCtx ? Colors.white : Colors.black).withValues(alpha: 0.22),
-                    borderRadius: BorderRadius.circular(999),
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: isDarkCtx ? AppColors.darkSurface : AppColors.lightSurface,
+          borderRadius: AppRadii.sheetBorder,
+          border: Border.all(
+            color: isDarkCtx ? AppColors.darkBorderStrong : AppColors.lightBorder,
+            width: 1,
+          ),
+        ),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(20, 10, 20, 20 + bottomInset),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 14),
+                    decoration: BoxDecoration(
+                      color: (isDarkCtx ? Colors.white : const Color(0xFF0F172A))
+                          .withValues(alpha: isDarkCtx ? 0.24 : 0.18),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                   ),
                 ),
-              ),
-              Flexible(
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: builder(ctx),
+                Flexible(
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: builder(ctx),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
-
-      return content;
     },
   );
 }
 
-/// Thin helper wrapper around [SlidingPillTrack] tuned to the app's AMOLED Dark
-/// and crisp Daylight Light tokens.
+/// High-contrast wrapper around [SlidingPillTrack].
+///
+/// - **Dark Mode:** Track `#191C24`, active pill `#C8322B` (`isPrimary: true`) or `#2A2F3D`,
+///   pure `#FFFFFF` active text, `#A1A8B8` inactive text.
+/// - **Light Mode:** Track `#E6E9EF`, active pill `#C8322B` (`isPrimary: true`) or `#FFFFFF`,
+///   high-contrast active text, `#475569` inactive text.
 class AppSlidingPill extends StatelessWidget {
   const AppSlidingPill({
     super.key,
@@ -689,6 +713,7 @@ class AppSlidingPill extends StatelessWidget {
     this.height = 42.0,
     this.pillColor,
     this.activeTextColor,
+    this.isPrimary = false,
   });
 
   final List<String> labels;
@@ -697,22 +722,31 @@ class AppSlidingPill extends StatelessWidget {
   final double height;
   final Color? pillColor;
   final Color? activeTextColor;
+  final bool isPrimary;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final resolvedPill = pillColor ??
+        (isPrimary
+            ? AppColors.crimsonPill
+            : (isDark ? AppColors.darkSurfaceHigh : Colors.white));
+    final resolvedActiveText = activeTextColor ??
+        (isPrimary
+            ? Colors.white
+            : (isDark ? Colors.white : AppColors.lightText));
+
     return SlidingPillTrack(
       labels: labels,
       selectedIndex: selectedIndex,
       onChanged: onChanged,
       height: height,
-      trackColor: isDark
-          ? Colors.white.withValues(alpha: 0.06)
-          : Colors.black.withValues(alpha: 0.055),
-      pillColor: pillColor ?? (isDark ? const Color(0xFF252936) : Colors.white),
-      activeTextColor: activeTextColor ?? cs.onSurface,
-      inactiveTextColor: cs.onSurfaceVariant,
+      trackColor: isDark ? AppColors.darkSurfaceElevated : AppColors.lightTrack,
+      pillColor: resolvedPill,
+      activeTextColor: resolvedActiveText,
+      inactiveTextColor: isDark
+          ? AppColors.darkPillInactiveText
+          : AppColors.lightPillInactiveText,
     );
   }
 }

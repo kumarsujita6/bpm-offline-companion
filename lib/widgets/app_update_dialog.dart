@@ -153,20 +153,19 @@ class _AppUpdateDownloadDialogState extends State<AppUpdateDownloadDialog> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        child: BorderBeam(
-          borderRadius: AppRadii.heroBorder,
-          beamColor: _errorMessage != null ? cs.error : AppColors.beamAccent(context),
-          triggerKey: '${_confirmedDownload}_${_errorMessage != null}',
-          loop: false,
-          child: LiquidGlassSurface(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
             borderRadius: AppRadii.heroBorder,
-            blurSigma: MediaQuery.disableAnimationsOf(context) ? 0 : 24,
-            grouped: false,
-            tintColor: isDark ? AppColors.darkSurface : Colors.white,
-            tintOpacity: isDark ? 0.86 : 0.94,
-            borderColor: isDark ? AppColors.darkBorderStrong : AppColors.lightBorderStrong,
-            chromaticEdge: isDark,
-            interactiveGlare: false,
+            border: Border.all(
+              color: _errorMessage != null
+                  ? cs.error.withValues(alpha: 0.55)
+                  : AppColors.border(context, strong: true),
+              width: 1,
+            ),
+            boxShadow: isDark ? null : AppColors.lightCardShadow,
+          ),
+          child: Padding(
             padding: const EdgeInsets.all(22),
             child: Column(
               mainAxisSize: MainAxisSize.min,

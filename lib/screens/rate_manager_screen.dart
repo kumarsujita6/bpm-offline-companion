@@ -644,6 +644,7 @@ class _RateManagerScreenState extends State<RateManagerScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                   child: AppSlidingPill(
                     labels: const ['Rates', 'Settings & About'],
+                    isPrimary: true,
                     selectedIndex: _selectedTabIndex,
                     onChanged: (idx) => setState(() => _selectedTabIndex = idx),
                   ),

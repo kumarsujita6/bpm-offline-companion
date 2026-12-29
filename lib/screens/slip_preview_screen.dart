@@ -199,46 +199,48 @@ class _SlipPreviewScreenState extends State<SlipPreviewScreen> {
           ),
         ),
       ),
-      bottomNavigationBar: LiquidGlassSurface(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-        blurSigma: MediaQuery.disableAnimationsOf(context) ? 0 : 18,
-        grouped: false,
-        chromaticEdge: false,
-        interactiveGlare: false,
-        tintColor: isDark ? AppColors.darkSurface : Colors.white,
-        tintOpacity: isDark ? 0.88 : 0.94,
-        borderColor: AppColors.border(context, strong: true),
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-        child: SafeArea(
-          top: false,
-          child: Row(
-            children: [
-              Expanded(
-                child: AppActionButton(
-                  label: _isOdia ? 'ଇମେଜ ସେୟାର' : 'Share Image',
-                  icon: _isBusy
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.share, size: 18),
-                  onPressed: _isBusy ? null : _handleShareImage,
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+          border: Border.all(
+            color: isDark ? AppColors.darkBorderStrong : AppColors.lightBorder,
+            width: 1,
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+          child: SafeArea(
+            top: false,
+            child: Row(
+              children: [
+                Expanded(
+                  child: AppActionButton(
+                    label: _isOdia ? 'ଇମେଜ ସେୟାର' : 'Share Image',
+                    icon: _isBusy
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.share, size: 18),
+                    onPressed: _isBusy ? null : _handleShareImage,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: AppActionButton(
-                  label: _isOdia ? 'PDF / ପ୍ରିଣ୍ଟ' : 'Save / Print PDF',
-                  isPrimary: false,
-                  icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                  onPressed: _isBusy ? null : _handlePrintPdf,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: AppActionButton(
+                    label: _isOdia ? 'PDF / ପ୍ରିଣ୍ଟ' : 'Save / Print PDF',
+                    isPrimary: false,
+                    icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                    onPressed: _isBusy ? null : _handlePrintPdf,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

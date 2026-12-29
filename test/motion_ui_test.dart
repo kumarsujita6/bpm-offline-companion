@@ -14,6 +14,7 @@ import 'package:bpmhelper/services/barcode_relay_service.dart';
 import 'package:bpmhelper/services/rate_sync_service.dart';
 import 'package:bpmhelper/services/td_commission_service.dart';
 import 'package:bpmhelper/theme/app_theme.dart';
+import 'package:bpmhelper/widgets/customer_summary_card.dart';
 import 'package:bpmhelper/widgets/motion_ui/motion_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,8 +34,13 @@ void main() {
   for (final brightness in [Brightness.dark, Brightness.light]) {
     final modeLabel = brightness == Brightness.dark ? 'AMOLED Dark' : 'Daylight Light';
 
-    group('Motion UI Smoke Tests ($modeLabel)', () {
-      testWidgets('HomeDashboardScreen batches glass surfaces inside BackdropGroup with zero overflow', (tester) async {
+    group('High-Contrast UI Polish Tests ($modeLabel)', () {
+      testWidgets('HomeDashboardScreen uses solid cards (no muddy LiquidGlassSurface) and crisp header on 360dp', (tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
         SharedPreferences.setMockInitialValues({});
         final prefs = await SharedPreferences.getInstance();
         final sync = RateSyncService(prefs: prefs, clock: () => DateTime(2026, 12, 16));
@@ -53,18 +59,21 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(tester.takeException(), isNull);
-        expect(find.byType(BackdropGroup), findsOneWidget);
-        final glassWidgets = tester.widgetList<LiquidGlassSurface>(
-          find.byType(LiquidGlassSurface),
-        );
-        expect(glassWidgets.length, greaterThanOrEqualTo(2));
-        for (final g in glassWidgets) {
-          expect(g.grouped, isTrue);
-        }
+        expect(find.byType(LiquidGlassSurface), findsNothing);
+        expect(find.byType(SpotlightCard), findsNothing);
+        expect(find.byType(BorderBeam), findsNothing);
+        expect(find.text('Post Office Companion'), findsOneWidget);
+        expect(find.text('Instant maturity & interest calculators'), findsOneWidget);
+        final err = tester.takeException();
+        expect(err, isNull, reason: err is FlutterError ? err.toStringDeep() : '$err');
       });
 
-      testWidgets('All financial calculators and RateManager render cleanly with BackdropGroup', (tester) async {
+      testWidgets('All financial calculators and RateManager render with zero LiquidGlassSurface and zero overflow', (tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
         SharedPreferences.setMockInitialValues({});
         final prefs = await SharedPreferences.getInstance();
         final sync = RateSyncService(prefs: prefs, clock: () => DateTime(2026, 12, 16));
@@ -86,9 +95,34 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-          expect(find.byType(BackdropGroup), findsOneWidget);
+          final err = tester.takeException();
+          expect(err, isNull, reason: '${screen.runtimeType}: ${err is FlutterError ? err.toStringDeep() : err}');
+          expect(find.byType(LiquidGlassSurface), findsNothing);
+          expect(find.byType(SpotlightCard), findsNothing);
         }
+
+        // Verify SmallSavings AppBar uses concise non-truncating title.
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.build(brightness),
+            home: SmallSavingsScreen(ratesConfig: config),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Small Savings'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(CustomerSummaryCard),
+            matching: find.byType(BorderBeam),
+          ),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('AppPageRoute is strictly opaque with zero translucent ghosting', (tester) async {
+        final route = AppPageRoute<void>(builder: (_) => const SizedBox());
+        expect(route.opaque, isTrue);
+        expect(route.transitionDuration, const Duration(milliseconds: 240));
       });
 
       testWidgets('BarcodeDisplayScreen keeps BarcodeWidget free of glass, spotlight, and beam FX', (tester) async {

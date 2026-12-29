@@ -1,5 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart'
-    show CupertinoDatePicker, CupertinoDatePickerMode;
+    show CupertinoDatePicker, CupertinoDatePickerMode, CupertinoTheme, CupertinoThemeData;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -122,7 +122,8 @@ class _AgeOrDobInputState extends State<AgeOrDobInput> {
       context: context,
       builder: (ctx) {
         final theme = Theme.of(ctx);
-        final cs = theme.colorScheme;
+        final isDark = theme.brightness == Brightness.dark;
+        final anbColor = isDark ? AppColors.goldDark : const Color(0xFFB91C1C);
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
             final previewAnb = calculateAgeNextBirthday(
@@ -142,6 +143,7 @@ class _AgeOrDobInputState extends State<AgeOrDobInput> {
                             'Select Date of Birth',
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w800,
+                              color: theme.colorScheme.onSurface,
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -149,8 +151,8 @@ class _AgeOrDobInputState extends State<AgeOrDobInput> {
                             'Age Next Birthday: $previewAnb yrs',
                             style: AppTypography.tabular(
                               theme.textTheme.labelMedium?.copyWith(
-                                color: cs.primary,
-                                fontWeight: FontWeight.w700,
+                                color: anbColor,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
                           ),
@@ -171,14 +173,19 @@ class _AgeOrDobInputState extends State<AgeOrDobInput> {
                 const SizedBox(height: 8),
                 SizedBox(
                   height: 216,
-                  child: CupertinoDatePicker(
-                    mode: CupertinoDatePickerMode.date,
-                    initialDateTime: pickerInitial,
-                    minimumDate: minDate,
-                    maximumDate: maxDate,
-                    onDateTimeChanged: (date) {
-                      setSheetState(() => tempDate = date);
-                    },
+                  child: CupertinoTheme(
+                    data: CupertinoThemeData(
+                      brightness: theme.brightness,
+                    ),
+                    child: CupertinoDatePicker(
+                      mode: CupertinoDatePickerMode.date,
+                      initialDateTime: pickerInitial,
+                      minimumDate: minDate,
+                      maximumDate: maxDate,
+                      onDateTimeChanged: (date) {
+                        setSheetState(() => tempDate = date);
+                      },
+                    ),
                   ),
                 ),
               ],
@@ -204,7 +211,6 @@ class _AgeOrDobInputState extends State<AgeOrDobInput> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cs = theme.colorScheme;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -247,7 +253,12 @@ class _AgeOrDobInputState extends State<AgeOrDobInput> {
               prefixIcon: const Icon(Icons.cake_outlined),
               suffixIcon: IconButton(
                 tooltip: 'Open Date Wheel Picker',
-                icon: const Icon(Icons.calendar_month_rounded),
+                icon: Icon(
+                  Icons.calendar_month_rounded,
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xFFE2E8F0)
+                      : const Color(0xFF475569),
+                ),
                 onPressed: _openCupertinoDobPicker,
               ),
             ),
@@ -260,21 +271,33 @@ class _AgeOrDobInputState extends State<AgeOrDobInput> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
-                  color: cs.primaryContainer.withValues(alpha: 0.65),
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? AppColors.darkChipSelectedBg
+                      : AppColors.lightChipSelectedBg,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: cs.primary.withValues(alpha: 0.35)),
+                  border: Border.all(
+                    color: AppColors.darkChipSelectedBorder,
+                  ),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.verified_outlined, size: 16, color: cs.primary),
+                    Icon(
+                      Icons.verified_outlined,
+                      size: 16,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFFFCA5A5)
+                          : const Color(0xFFB91C1C),
+                    ),
                     const SizedBox(width: 6),
                     Text(
                       'Age Next Birthday: $_computedAnb yrs',
                       style: AppTypography.tabular(
                         theme.textTheme.labelLarge?.copyWith(
                           fontWeight: FontWeight.w800,
-                          color: cs.primary,
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? const Color(0xFFFEE2E2)
+                              : const Color(0xFFB91C1C),
                         ),
                       ),
                     ),
