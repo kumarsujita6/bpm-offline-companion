@@ -1,9 +1,9 @@
 {
   "schema_version": 2,
-  "effective_from": "2026-10-01",
-  "effective_to": "2026-12-31",
-  "quarter_label": "Q3 FY 2026-27 (01 Oct 2026 - 31 Dec 2026)",
-  "last_verified_date": "2026-12-14",
+  "effective_from": "2027-01-01",
+  "effective_to": "2027-03-31",
+  "quarter_label": "Q4 FY 2026-27 (01 Jan 2027 - 31 Mar 2027)",
+  "last_verified_date": "2027-01-02",
   "source_circular": "Ministry of Finance (DEA) Q3 FY 2026-27 notification & indiapost.gov.in/banking-services/savings",
   "gst_circular_note": "Exempt (0%) w.e.f. 22-09-2025 per MoF Notification No. 16/2025-CT(R) & DoP Circular (legacy pre-22.09.2025 slabs were 4.5% Yr1, 2.25% Yr2+). Editable in Rate Manager.",
   "sources": {
